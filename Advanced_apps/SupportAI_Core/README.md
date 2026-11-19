@@ -7,6 +7,14 @@
 
 **SupportAI Core** is a production-grade, multi-agent customer support platform. It solves the 'Stochastic Chatbot' problem by implementing Stateful Multi-Agent Orchestration, AI Governance (multi-layer guardrails + Privacy Acts (PII) compliance), Advanced RAG with cross-encoder reranking, and Real-Time Monitoring & Observability (live dashboard + dual persistence + LangSmith tracing).
 
+<br>
+
+<div align="center">
+
+📊 **[View the Visual Architecture Explainer →](https://Ajeesh25353646.github.io/langchain-langraph-apps/supportai_architecture.html)**
+
+</div>
+
 ## 📁 Repository Structure
 
 ```
@@ -72,7 +80,7 @@ SupportAI_Core/
 This diagram illustrates the production-ready data flow, featuring specialized agents, multi-layer security guardrails, and automated PII masking.
 
 ```mermaid
-%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#0066CC', 'edgeLabelBackground':'#f8f8f8'}}}%%
+%%{init: {'theme': 'base', 'themeVariables': { 'primaryColor': '#0066CC', 'primaryTextColor': '#0f172a', 'lineColor': '#0066CC', 'edgeLabelBackground': '#f8f8f8', 'background': '#ffffff'}}}%%
 graph TD
     %% Nodes
     Start((Start))

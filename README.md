@@ -46,8 +46,7 @@ langchain-langraph-apps/
 │   │   ├── main.py                          # LangGraph agent (guardrails, PII masking, HITL)
 │   │   ├── streamlit_app.py                 # Customer Portal + Supervisor Dashboard
 │   │   ├── tests/ · Evals/                  # Guardrail FPR + LLM-as-a-Judge suites
-│   │   ├── infra/                           # Azure Bicep modules (Container Apps, ACR)
-│   │   └── supportai_architecture.html      # Visual architecture page
+│   │   └── infra/                           # Azure Bicep modules (Container Apps, ACR)
 │   │
 │   ├── 🏦 Advanced_Strategic_Finance_Agent/ # CFO-level forex intelligence
 │   │   ├── Strategic_Finance_Agent.py       # Multi-agent orchestration (LangGraph)
@@ -67,6 +66,7 @@ langchain-langraph-apps/
 │       ├── app.py                           # Timestamp-referenced answers
 │       └── requirements.txt
 │
+├── 📂 docs/                               # GitHub Pages: SupportAI Core visual architecture
 ├── 📄 requirements.txt                      # Root dependencies
 └── 📄 README.md                             # This file
 ```
