@@ -9,11 +9,12 @@
 
 <br>
 
-<div align="center">
-
-📊 **[View the Visual Architecture Explainer →](https://Ajeesh25353646.github.io/langchain-langraph-apps/supportai_architecture.html)**
-
-</div>
+<p align="center">
+  <a href="https://Ajeesh25353646.github.io/langchain-langraph-apps/supportai_architecture.html"><b>📊 Visual Architecture</b></a> |
+  <a href="https://ajeesh25353646.github.io/OWASP-Agentic-AI-Security-Guide/"><b>🛡️ Agent Security Guide</b></a> |
+  <a href="https://medium.com/@gargajeesh/the-truth-about-ai-security-in-2026-97-of-companies-are-unprotected-c1d600ad6830"><b>✍️ Blog</b></a> |
+  <a href="https://github.com/Ajeesh25353646/langchain-langraph-apps"><b>💻 GitHub</b></a>
+</p>
 
 ## 📁 Repository Structure
 
