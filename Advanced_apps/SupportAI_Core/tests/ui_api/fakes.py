@@ -56,6 +56,8 @@ class FakeGraph:
         self.state = state or make_state()
         self.stream_error = stream_error
         self.stream_calls: list[tuple[tuple, dict[str, Any]]] = []
+        self.update_calls: list[tuple[dict[str, Any], dict[str, Any], str | None]] = []
+        self.invoke_calls: list[tuple[Any, dict[str, Any]]] = []
 
     def stream(self, *args: Any, **kwargs: Any):
         self.stream_calls.append((args, kwargs))
@@ -65,3 +67,20 @@ class FakeGraph:
 
     def get_state(self, config: dict[str, Any]) -> SimpleNamespace:
         return self.state
+
+    def update_state(
+        self,
+        config: dict[str, Any],
+        values: dict[str, Any],
+        as_node: str | None = None,
+    ) -> SimpleNamespace:
+        self.update_calls.append((config, values, as_node))
+        self.state.values.update(values)
+        return self.state
+
+    def invoke(self, command: Any, config: dict[str, Any]) -> dict[str, Any]:
+        self.invoke_calls.append((command, config))
+        self.state.values["is_approved"] = command.resume["approved"]
+        self.state.values["supervisor_notes"] = command.resume["comment"]
+        self.state.next = ()
+        return self.state.values
