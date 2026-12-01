@@ -41,3 +41,27 @@ def make_stream_chunk(kind: str, data: Any) -> dict[str, Any]:
 
 def make_ai_message(content: str, *, message_id: str = "ai-1") -> AIMessage:
     return AIMessage(content=content, id=message_id)
+
+
+class FakeGraph:
+    """A synchronous graph double; no model or external service is touched."""
+
+    def __init__(
+        self,
+        chunks: list[dict[str, Any]] | None = None,
+        state: SimpleNamespace | None = None,
+        stream_error: Exception | None = None,
+    ) -> None:
+        self.chunks = chunks or []
+        self.state = state or make_state()
+        self.stream_error = stream_error
+        self.stream_calls: list[tuple[tuple, dict[str, Any]]] = []
+
+    def stream(self, *args: Any, **kwargs: Any):
+        self.stream_calls.append((args, kwargs))
+        if self.stream_error is not None:
+            raise self.stream_error
+        yield from self.chunks
+
+    def get_state(self, config: dict[str, Any]) -> SimpleNamespace:
+        return self.state
