@@ -281,6 +281,70 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 
 ---
 
+## 🖥️ SupportOS Next.js Interface
+
+The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once; `main.py` and the legacy Streamlit app remain unchanged.
+
+### Run the API
+
+Use Python 3.12+ and install the existing project dependencies:
+
+```bash
+python3.12 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn api_server:app --reload --port 8000
+```
+
+### Run the frontend
+
+In a second terminal:
+
+```bash
+npm --prefix frontend install
+npm --prefix frontend run dev
+```
+
+Open `http://localhost:3000` for Customer Studio and `http://localhost:3000/operations` for Operations. The ticket ID stays in the URL when switching views or refreshing.
+
+Environment configuration:
+
+- `NEXT_PUBLIC_API_URL` - browser API base URL, default `http://localhost:8000`.
+- `SUPPORTAI_CORS_ORIGINS` - comma-separated exact frontend origins, default `http://localhost:3000,http://127.0.0.1:3000`.
+
+For example:
+
+```bash
+NEXT_PUBLIC_API_URL=http://localhost:8000 npm --prefix frontend run dev
+SUPPORTAI_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 uvicorn api_server:app --reload --port 8000
+```
+
+**State limitation:** the graph uses in-memory `MemorySaver` and the ticket registry is also in-memory. Use one API process and expect ticket state to be lost on restart. This interface does not add production authentication or multi-replica session support.
+
+### Verify SupportOS
+
+```bash
+python -m pytest tests/ui_api -q
+npm --prefix frontend test
+npm --prefix frontend run typecheck
+npm --prefix frontend run lint
+npm --prefix frontend run build
+npx --prefix frontend playwright install chromium
+npm --prefix frontend run test:e2e
+```
+
+Backend UI tests use fake graphs and never call model, Presidio, Pinecone, or external APIs. Playwright journeys use a mocked API and verify desktop, tablet, and mobile states without Python or model credentials.
+
+### Legacy Streamlit UI
+
+The original interface remains available:
+
+```bash
+streamlit run streamlit_app.py
+```
+
+---
+
 ## 🚀 Getting Started
 
 ### 1. Prerequisites

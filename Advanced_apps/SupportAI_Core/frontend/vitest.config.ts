@@ -10,6 +10,12 @@ export default defineConfig({
     },
   },
   test: {
+    include: [
+      "app/**/*.test.{ts,tsx}",
+      "components/**/*.test.{ts,tsx}",
+      "hooks/**/*.test.{ts,tsx}",
+      "lib/**/*.test.{ts,tsx}",
+    ],
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],
     clearMocks: true,

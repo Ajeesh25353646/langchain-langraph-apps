@@ -31,3 +31,9 @@ ticket_logs.jsonl
 .understand-anything/
 .codegraph/
 graphify-out/
+
+# --- SupportOS frontend ---
+frontend/node_modules/
+frontend/.next/
+frontend/test-results/
+frontend/playwright-report/

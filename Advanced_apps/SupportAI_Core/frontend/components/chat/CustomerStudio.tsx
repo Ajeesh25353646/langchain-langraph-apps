@@ -1,7 +1,7 @@
 "use client";
 
 import { ArrowUpRight, Package, RotateCcw, Wrench } from "lucide-react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 import { useEffect } from "react";
 
 import { AppHeader } from "@/components/brand/AppHeader";
@@ -34,10 +34,9 @@ const PROMPTS = [
   },
 ];
 
-export function CustomerStudio() {
+export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: string | null }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
-  const queryTicket = searchParams.get("ticket");
+  const queryTicket = initialTicketId;
   const controller = useTicketController({
     initialTicketId: queryTicket,
     autoCreate: true,

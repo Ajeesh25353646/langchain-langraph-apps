@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Suspense } from "react";
+import { connection } from "next/server";
 
 import { CustomerStudio } from "@/components/chat/CustomerStudio";
 
@@ -7,10 +7,8 @@ export const metadata: Metadata = {
   title: "Customer studio",
 };
 
-export default function CustomerPage() {
-  return (
-    <Suspense fallback={<div className="page-loading">Loading your support workspace…</div>}>
-      <CustomerStudio />
-    </Suspense>
-  );
+export default async function CustomerPage({ searchParams }: PageProps<"/">) {
+  await connection();
+  const { ticket } = await searchParams;
+  return <CustomerStudio initialTicketId={typeof ticket === "string" ? ticket : null} />;
 }

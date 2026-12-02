@@ -2,7 +2,7 @@
 
 import { AlertTriangle, MessageSquare } from "lucide-react";
 import Link from "next/link";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useRouter } from "next/navigation";
 
 import { AppHeader } from "@/components/brand/AppHeader";
 import { AgentRoute } from "@/components/orchestration/AgentRoute";
@@ -14,11 +14,10 @@ import { RawStateDisclosure } from "./RawStateDisclosure";
 import { ReviewPanel } from "./ReviewPanel";
 import { TranscriptPanel } from "./TranscriptPanel";
 
-export function OperationsDashboard() {
+export function OperationsDashboard({ initialTicketId = null }: { initialTicketId?: string | null }) {
   const router = useRouter();
-  const searchParams = useSearchParams();
   const controller = useTicketController({
-    initialTicketId: searchParams.get("ticket"),
+    initialTicketId,
     autoCreate: false,
   });
   const {
