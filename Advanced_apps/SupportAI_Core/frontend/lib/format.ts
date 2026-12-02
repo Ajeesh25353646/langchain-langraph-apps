@@ -7,6 +7,9 @@ export function formatLabel(value: string | null): string {
   if (!value) {
     return "Not set";
   }
+  if (value === "refund") {
+    return "Refund request";
+  }
   const normalized = value.replaceAll("_", " ");
   return normalized.charAt(0).toUpperCase() + normalized.slice(1);
 }
