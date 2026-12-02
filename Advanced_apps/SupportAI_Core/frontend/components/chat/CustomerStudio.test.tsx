@@ -1,0 +1,134 @@
+import { fireEvent, render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+import { createInitialRunState } from "@/hooks/runReducer";
+import { useTicketController } from "@/hooks/useTicketController";
+import { makeMessages, makeSnapshot } from "@/tests/fixtures";
+
+import { CustomerStudio } from "./CustomerStudio";
+
+vi.mock("next/navigation", () => ({
+  useRouter: () => ({ replace: vi.fn() }),
+  useSearchParams: () => new URLSearchParams(),
+}));
+
+vi.mock("@/hooks/useTicketController", () => ({
+  useTicketController: vi.fn(),
+}));
+
+function controller(
+  overrides: Partial<ReturnType<typeof useTicketController>> = {},
+): ReturnType<typeof useTicketController> {
+  return {
+    ticketId: "11111111-1111-4111-8111-111111111111",
+    snapshot: makeSnapshot(),
+    messages: [],
+    draft: "",
+    setDraft: vi.fn(),
+    run: createInitialRunState(),
+    error: null,
+    loading: false,
+    create: vi.fn(),
+    reload: vi.fn(),
+    sendMessage: vi.fn(),
+    resolve: vi.fn(),
+    submitFeedback: vi.fn(),
+    escalate: vi.fn(),
+    saveNotes: vi.fn(),
+    review: vi.fn(),
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  vi.clearAllMocks();
+});
+
+describe("CustomerStudio", () => {
+  it("submits a domain-specific prompt shortcut", async () => {
+    const user = userEvent.setup();
+    const current = controller();
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    await user.click(screen.getByRole("button", { name: /Track an order/ }));
+
+    expect(current.sendMessage).toHaveBeenCalledWith("Where is my latest order?");
+  });
+
+  it("sends on Enter but preserves Shift+Enter for a new line", () => {
+    const current = controller({ draft: "Checkout fails" });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+    const input = screen.getByRole("textbox", { name: "Tell us what happened" });
+
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: true });
+    expect(current.sendMessage).not.toHaveBeenCalled();
+    fireEvent.keyDown(input, { key: "Enter", shiftKey: false });
+    expect(current.sendMessage).toHaveBeenCalledOnce();
+  });
+
+  it("keeps resolution at four messages and escalation at eight", async () => {
+    const user = userEvent.setup();
+    const current = controller({ messages: makeMessages(8) });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    await user.click(screen.getByRole("button", { name: "Mark as resolved" }));
+    await user.click(screen.getByRole("button", { name: "Talk to a human representative" }));
+
+    expect(current.resolve).toHaveBeenCalledOnce();
+    expect(current.escalate).toHaveBeenCalledOnce();
+  });
+
+  it("submits positive feedback and a negative comment", async () => {
+    const user = userEvent.setup();
+    const current = controller({
+      snapshot: makeSnapshot({ ticket: { isResolved: true, status: "resolved" } }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    const { rerender } = render(<CustomerStudio />);
+
+    await user.click(screen.getByRole("button", { name: "Satisfied" }));
+    expect(current.submitFeedback).toHaveBeenCalledWith("thumbs_up");
+
+    await user.click(screen.getByRole("button", { name: "Not satisfied" }));
+    await user.type(screen.getByRole("textbox", { name: "What went wrong?" }), "Too slow");
+    await user.click(screen.getByRole("button", { name: "Send feedback" }));
+    expect(current.submitFeedback).toHaveBeenCalledWith("thumbs_down", "Too slow");
+
+    vi.mocked(useTicketController).mockReturnValue(
+      controller({
+        snapshot: makeSnapshot({
+          ticket: { isResolved: true, status: "resolved", feedbackSubmitted: true },
+        }),
+      }),
+    );
+    rerender(<CustomerStudio />);
+    expect(screen.getByText("Feedback recorded. Thank you.")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Satisfied" })).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed draft available for retry", async () => {
+    const user = userEvent.setup();
+    const failedRun = {
+      ...createInitialRunState(),
+      status: "error" as const,
+      error: "The support agent could not complete this run.",
+    };
+    const current = controller({
+      draft: "Keep this draft",
+      run: failedRun,
+      error: "The support agent could not complete this run.",
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.getByRole("textbox", { name: "Tell us what happened" })).toHaveValue(
+      "Keep this draft",
+    );
+    await user.click(screen.getByRole("button", { name: "Try again" }));
+    expect(current.sendMessage).toHaveBeenCalledOnce();
+  });
+});

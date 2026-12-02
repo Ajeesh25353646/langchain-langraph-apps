@@ -1,0 +1,171 @@
+"use client";
+
+import { ArrowUpRight, Package, RotateCcw, Wrench } from "lucide-react";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useEffect } from "react";
+
+import { AppHeader } from "@/components/brand/AppHeader";
+import { AgentRoute } from "@/components/orchestration/AgentRoute";
+import { TicketIntelligence } from "@/components/orchestration/TicketIntelligence";
+import { useTicketController } from "@/hooks/useTicketController";
+
+import { Composer } from "./Composer";
+import { MessageList } from "./MessageList";
+import { ResolutionPanel } from "./ResolutionPanel";
+
+const PROMPTS = [
+  {
+    title: "Track an order",
+    example: "Where is my latest order?",
+    prompt: "Where is my latest order?",
+    icon: Package,
+  },
+  {
+    title: "Fix a technical issue",
+    example: "Checkout fails after payment.",
+    prompt: "Checkout fails after payment. Can you help?",
+    icon: Wrench,
+  },
+  {
+    title: "Ask about a refund",
+    example: "Check the status of my refund.",
+    prompt: "I want to check the status of my refund.",
+    icon: RotateCcw,
+  },
+];
+
+export function CustomerStudio() {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const queryTicket = searchParams.get("ticket");
+  const controller = useTicketController({
+    initialTicketId: queryTicket,
+    autoCreate: true,
+  });
+  const {
+    ticketId,
+    snapshot,
+    messages,
+    draft,
+    setDraft,
+    run,
+    error,
+    loading,
+    create,
+    sendMessage,
+    resolve,
+    submitFeedback,
+    escalate,
+  } = controller;
+
+  useEffect(() => {
+    if (ticketId && ticketId !== queryTicket) {
+      router.replace(`/?ticket=${encodeURIComponent(ticketId)}`, { scroll: false });
+    }
+  }, [queryTicket, router, ticketId]);
+
+  const isResolved = snapshot?.ticket.isResolved ?? false;
+  const showWelcome = messages.length === 0 && !run.draftAnswer && !isResolved;
+  const displayError = error ?? run.error;
+  const hasIntelligence = snapshot
+    ? Object.values(snapshot.intelligence).some((value) => value !== null)
+    : false;
+
+  return (
+    <>
+      <AppHeader view="customer" ticketId={ticketId} onNewConversation={() => void create()} />
+      <div className="sr-only" aria-live="polite">
+        {displayError ?? run.activeLabel ?? snapshot?.ticket.status ?? "Loading support"}
+      </div>
+      {loading ? (
+        <div className="page-loading" role="status">Loading your support workspace…</div>
+      ) : (
+        <main className="customer-grid">
+          <div className="studio">
+            {showWelcome ? (
+              <div className="welcome-panel">
+                <div className="hero-copy">
+                  <h1 className="hero-title">What can we sort out today?</h1>
+                  <p className="hero-description">
+                    Ask about an order, a refund, or a technical issue. Your request goes to the right support specialist, with a human nearby when needed.
+                  </p>
+                </div>
+                <div className="prompt-section">
+                  <div className="section-heading">
+                    <h2>Start with something specific</h2>
+                    <span>Choose a prompt or write your own</span>
+                  </div>
+                  <div className="prompt-grid">
+                    {PROMPTS.map(({ title, example, prompt, icon: Icon }) => (
+                      <button
+                        className="prompt-card"
+                        type="button"
+                        key={title}
+                        onClick={() => void sendMessage(prompt)}
+                      >
+                        <span className="prompt-icon"><Icon aria-hidden="true" /></span>
+                        <span className="prompt-arrow"><ArrowUpRight aria-hidden="true" /></span>
+                        <strong>{title}</strong>
+                        <small>“{example}”</small>
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            ) : isResolved ? (
+              <ResolutionPanel
+                feedbackSubmitted={snapshot?.ticket.feedbackSubmitted ?? false}
+                onFeedback={submitFeedback}
+              />
+            ) : (
+              <div className="conversation-panel">
+                <div className="conversation-header">
+                  <div>
+                    <h1>{snapshot?.intelligence.issueDescription ?? "Support conversation"}</h1>
+                    <p>Ticket {ticketId?.slice(0, 8).toUpperCase()} · Coordinated support</p>
+                  </div>
+                  {run.status === "running" && (
+                    <span className="live-badge"><span className="status-dot" />Specialist working</span>
+                  )}
+                </div>
+                {snapshot && hasIntelligence && (
+                  <TicketIntelligence intelligence={snapshot.intelligence} />
+                )}
+                <MessageList
+                  messages={messages}
+                  streamingText={run.draftAnswer}
+                  activeLabel={run.activeLabel}
+                />
+              </div>
+            )}
+
+            {!isResolved && messages.length >= 4 && (
+              <div className="ticket-actions">
+                <button className="secondary-action" type="button" onClick={() => void resolve()}>
+                  Mark as resolved
+                </button>
+                {messages.length >= 8 && (
+                  <button className="secondary-action" type="button" onClick={() => void escalate()}>
+                    Talk to a human representative
+                  </button>
+                )}
+              </div>
+            )}
+
+            {!isResolved && (
+              <Composer
+                draft={draft}
+                onDraftChange={setDraft}
+                onSend={() => void sendMessage()}
+                running={run.status === "running"}
+                hasMessages={messages.length > 0}
+                error={displayError}
+              />
+            )}
+          </div>
+          <AgentRoute nodeStates={run.nodeStates} activeLabel={run.activeLabel} />
+        </main>
+      )}
+    </>
+  );
+}
