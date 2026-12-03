@@ -1,6 +1,11 @@
-import type { NodeStatus, SupportNode, SupportStreamEvent } from "@/lib/ticket";
+import type {
+  NodeStatus,
+  SupportNode,
+  SupportStreamEvent,
+  TicketSnapshot,
+} from "@/lib/ticket";
 
-export type RunStatus = "idle" | "running" | "complete" | "error";
+export type RunStatus = "idle" | "running" | "complete" | "review" | "error";
 
 export interface RunState {
   status: RunStatus;
@@ -35,6 +40,55 @@ export function createInitialRunState(): RunState {
   };
 }
 
+const SUPPORT_NODES = Object.keys(createInitialRunState().nodeStates) as SupportNode[];
+
+function stateFromSnapshot(snapshot: TicketSnapshot): RunState {
+  const initial = createInitialRunState();
+  const hasHistory = snapshot.messages.length > 0;
+  if (!hasHistory && !snapshot.orchestration.awaitingReview && snapshot.orchestration.next.length === 0) {
+    return initial;
+  }
+
+  const nodeStates = Object.fromEntries(
+    SUPPORT_NODES.map((node) => [node, hasHistory ? "unknown" : "idle"]),
+  ) as Record<SupportNode, NodeStatus>;
+  if (snapshot.orchestration.awaitingReview) {
+    nodeStates.human_review = "review";
+    return {
+      ...initial,
+      status: "review",
+      activeNode: "human_review",
+      activeLabel: "Human decision required",
+      nodeStates,
+    };
+  }
+
+  const nextNode = snapshot.orchestration.next.find(
+    (node): node is SupportNode => SUPPORT_NODES.includes(node as SupportNode),
+  );
+  if (nextNode) {
+    nodeStates[nextNode] = nextNode === "human_review" ? "review" : "active";
+    return {
+      ...initial,
+      status: nextNode === "human_review" ? "review" : "running",
+      activeNode: nextNode,
+      activeLabel: nextNode === "human_review" ? "Human decision required" : null,
+      nodeStates,
+    };
+  }
+
+  if (snapshot.messages.some((message) => message.role === "assistant") || snapshot.ticket.isResolved) {
+    nodeStates.respond = "complete";
+    return {
+      ...initial,
+      status: "complete",
+      activeLabel: "Response ready",
+      nodeStates,
+    };
+  }
+  return { ...initial, nodeStates };
+}
+
 export function runReducer(state: RunState, action: RunAction): RunState {
   if (action.name === "reset") {
     return createInitialRunState();
@@ -50,7 +104,11 @@ export function runReducer(state: RunState, action: RunAction): RunState {
     }
     return {
       ...state,
-      status: status === "error" || status === "blocked" ? "error" : "running",
+      status: status === "error" || status === "blocked"
+        ? "error"
+        : status === "review"
+          ? "review"
+          : "running",
       activeNode: status === "active" || status === "review" ? node : nextNode,
       activeLabel: label,
       nodeStates,
@@ -64,9 +122,20 @@ export function runReducer(state: RunState, action: RunAction): RunState {
     return { ...state, draftAnswer: action.data.message.content };
   }
   if (action.name === "snapshot") {
-    return { ...state, draftAnswer: "" };
+    return { ...stateFromSnapshot(action.data.snapshot), error: null };
   }
   if (action.name === "run_completed") {
+    if (action.data.status === "review") {
+      return {
+        ...state,
+        status: "review",
+        draftAnswer: "",
+        activeNode: "human_review",
+        activeLabel: "Human decision required",
+        nodeStates: { ...state.nodeStates, human_review: "review" },
+        error: null,
+      };
+    }
     return {
       ...state,
       status: "complete",

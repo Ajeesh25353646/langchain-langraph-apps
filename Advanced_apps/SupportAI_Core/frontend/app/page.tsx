@@ -10,5 +10,11 @@ export const metadata: Metadata = {
 export default async function CustomerPage({ searchParams }: PageProps<"/">) {
   await connection();
   const { ticket } = await searchParams;
-  return <CustomerStudio initialTicketId={typeof ticket === "string" ? ticket : null} />;
+  const initialTicketId = typeof ticket === "string" ? ticket : null;
+  return (
+    <CustomerStudio
+      key={initialTicketId ?? "new-conversation"}
+      initialTicketId={initialTicketId}
+    />
+  );
 }

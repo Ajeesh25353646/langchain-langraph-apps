@@ -143,42 +143,50 @@ def create_app(
 
     @app.post("/api/tickets/{ticket_id}/resolve")
     def resolve_ticket(ticket_id: str) -> dict[str, Any]:
-        ticket = tickets.resolve(ticket_id)
-        return snapshot_for(ticket)
+        with tickets.lifecycle_lock(ticket_id):
+            if review_pending(ticket_id):
+                raise TicketConflictError(
+                    "review_pending",
+                    "Resolve this ticket after human review is complete.",
+                )
+            ticket = tickets.resolve(ticket_id)
+            return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/feedback")
     def submit_feedback(ticket_id: str, payload: FeedbackPayload) -> dict[str, Any]:
-        ticket = tickets.require(ticket_id)
-        if ticket.rating is not None:
-            raise TicketConflictError(
-                "feedback_already_submitted",
-                "Feedback has already been submitted for this ticket.",
-            )
-        state = graph.get_state(config_for(ticket_id))
-        final_data = state.values.copy() if state is not None else {}
-        final_data["user_rating"] = payload.rating
-        if payload.comment:
-            final_data["user_feedback"] = payload.comment
-        ticket_logger(final_data, ticket_id)
-        ticket = tickets.submit_feedback(ticket_id, payload.rating, payload.comment)
-        return build_snapshot(ticket, state)
+        with tickets.lifecycle_lock(ticket_id):
+            ticket = tickets.require(ticket_id)
+            if ticket.rating is not None:
+                raise TicketConflictError(
+                    "feedback_already_submitted",
+                    "Feedback has already been submitted for this ticket.",
+                )
+            state = graph.get_state(config_for(ticket_id))
+            final_data = state.values.copy() if state is not None else {}
+            final_data["user_rating"] = payload.rating
+            if payload.comment:
+                final_data["user_feedback"] = payload.comment
+            ticket_logger(final_data, ticket_id)
+            ticket = tickets.submit_feedback(ticket_id, payload.rating, payload.comment)
+            return build_snapshot(ticket, state)
 
     @app.post("/api/tickets/{ticket_id}/escalate")
     def escalate_ticket(ticket_id: str) -> dict[str, Any]:
-        ticket = tickets.require(ticket_id)
-        if ticket.resolved:
-            raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
-        if review_pending(ticket_id):
-            raise TicketConflictError(
-                "review_pending",
-                "This ticket is already waiting for human review.",
+        with tickets.lifecycle_lock(ticket_id):
+            ticket = tickets.require(ticket_id)
+            if ticket.resolved:
+                raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
+            if review_pending(ticket_id):
+                raise TicketConflictError(
+                    "review_pending",
+                    "This ticket is already waiting for human review.",
+                )
+            graph.update_state(
+                config_for(ticket_id),
+                {"intent": "technical_issue"},
+                as_node="triage",
             )
-        graph.update_state(
-            config_for(ticket_id),
-            {"intent": "technical_issue"},
-            as_node="triage",
-        )
-        return snapshot_for(ticket)
+            return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
     def save_notes(ticket_id: str, payload: NotesPayload) -> dict[str, Any]:
@@ -191,18 +199,19 @@ def create_app(
 
     @app.post("/api/tickets/{ticket_id}/review")
     def review_ticket(ticket_id: str, payload: ReviewPayload) -> dict[str, Any]:
-        ticket = tickets.require(ticket_id)
-        if ticket.resolved:
-            raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
-        if not review_pending(ticket_id):
-            raise TicketConflictError(
-                "review_not_pending",
-                "This ticket is not waiting for human review.",
+        with tickets.lifecycle_lock(ticket_id):
+            ticket = tickets.require(ticket_id)
+            if ticket.resolved:
+                raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
+            if not review_pending(ticket_id):
+                raise TicketConflictError(
+                    "review_not_pending",
+                    "This ticket is not waiting for human review.",
+                )
+            graph.invoke(
+                Command(resume={"approved": payload.approved, "comment": payload.comment}),
+                config_for(ticket_id),
             )
-        graph.invoke(
-            Command(resume={"approved": payload.approved, "comment": payload.comment}),
-            config_for(ticket_id),
-        )
-        return snapshot_for(ticket)
+            return snapshot_for(ticket)
 
     return app

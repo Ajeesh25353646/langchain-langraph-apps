@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import threading
 import uuid
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, replace
 from datetime import datetime, timezone
 from typing import Literal
@@ -27,7 +29,17 @@ class TicketRegistry:
 
     def __init__(self) -> None:
         self._tickets: dict[str, TicketRecord] = {}
+        self._lifecycle_locks: dict[str, threading.RLock] = {}
         self._lock = threading.Lock()
+
+    @contextmanager
+    def lifecycle_lock(self, ticket_id: str) -> Iterator[None]:
+        """Serialize state checks and side effects for one ticket."""
+        self.require(ticket_id)
+        with self._lock:
+            lock = self._lifecycle_locks.setdefault(ticket_id, threading.RLock())
+        with lock:
+            yield
 
     def create(self) -> TicketRecord:
         ticket = TicketRecord(

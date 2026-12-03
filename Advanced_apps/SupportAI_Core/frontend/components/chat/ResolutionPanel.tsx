@@ -14,11 +14,15 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
   const [negative, setNegative] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   async function submitRating(rating: FeedbackRating) {
     setBusy(true);
+    setError(null);
     try {
       await onFeedback(rating);
+    } catch {
+      setError("Feedback could not be sent. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -27,8 +31,11 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
   async function submitComment(event: FormEvent) {
     event.preventDefault();
     setBusy(true);
+    setError(null);
     try {
       await onFeedback("thumbs_down", comment.trim() || undefined);
+    } catch {
+      setError("Feedback could not be sent. Please try again.");
     } finally {
       setBusy(false);
     }
@@ -39,6 +46,7 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
       <span className="resolution-icon"><CheckCircle2 aria-hidden="true" /></span>
       <h2 id="resolution-title">This conversation is resolved</h2>
       <p>Your ticket is closed. A quick rating helps improve future support.</p>
+      {error && <p className="inline-error" role="alert">{error}</p>}
       {feedbackSubmitted ? (
         <div className="feedback-success" role="status">
           <Check aria-hidden="true" /> Feedback recorded. Thank you.

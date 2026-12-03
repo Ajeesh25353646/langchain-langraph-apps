@@ -38,6 +38,7 @@ function snapshot(): TicketSnapshot {
       next: [],
       awaitingReview: false,
       escalationNotes: null,
+      supervisorNotes: null,
     },
   };
 }
@@ -73,7 +74,10 @@ describe("API client", () => {
   });
 
   it("posts and parses a message stream", async () => {
-    const response = new Response('event: token\ndata: {"delta":"Hello"}\n\n');
+    const response = new Response(
+      'event: token\ndata: {"delta":"Hello"}\n\n' +
+        `event: run_completed\ndata: {"ticketId":"${ticketId}","runId":"run-1","status":"complete","answer":"Hello"}\n\n`,
+    );
     const fetchMock = vi.fn().mockResolvedValue(response);
     vi.stubGlobal("fetch", fetchMock);
     const onEvent = vi.fn();
@@ -89,10 +93,11 @@ describe("API client", () => {
         signal,
       }),
     );
-    expect(onEvent).toHaveBeenCalledExactlyOnceWith({
+    expect(onEvent).toHaveBeenNthCalledWith(1, {
       name: "token",
       data: { delta: "Hello" },
     });
+    expect(onEvent).toHaveBeenCalledTimes(2);
   });
 
   it("uses the lifecycle and oversight payloads", async () => {

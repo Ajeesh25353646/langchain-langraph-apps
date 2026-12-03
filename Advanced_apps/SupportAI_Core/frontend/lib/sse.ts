@@ -1,4 +1,10 @@
-import type { SupportStreamEvent } from "./ticket";
+import type {
+  ChatMessage,
+  NodeStatus,
+  SupportNode,
+  SupportStreamEvent,
+  TicketSnapshot,
+} from "./ticket";
 
 const EVENT_NAMES = new Set<SupportStreamEvent["name"]>([
   "run_started",
@@ -21,6 +27,114 @@ export class StreamProtocolError extends Error {
 }
 
 type EventCallback = (event: SupportStreamEvent) => void;
+type DataRecord = Record<string, unknown>;
+
+const NODE_NAMES = new Set<SupportNode>([
+  "guardrail",
+  "pii_detection",
+  "summarize",
+  "triage",
+  "technical",
+  "inquiry",
+  "escalation",
+  "off_topic",
+  "human_review",
+  "respond",
+]);
+const NODE_STATUSES = new Set<NodeStatus>([
+  "idle",
+  "unknown",
+  "active",
+  "complete",
+  "review",
+  "blocked",
+  "error",
+]);
+const TICKET_STATUSES = new Set(["active", "review", "resolved"]);
+const MESSAGE_ROLES = new Set(["user", "assistant", "system"]);
+
+function isRecord(value: unknown): value is DataRecord {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function isNullableString(value: unknown): value is string | null {
+  return value === null || typeof value === "string";
+}
+
+function isChatMessage(value: unknown): value is ChatMessage {
+  return isRecord(value)
+    && typeof value.id === "string"
+    && typeof value.role === "string"
+    && MESSAGE_ROLES.has(value.role)
+    && typeof value.content === "string";
+}
+
+function isSnapshot(value: unknown): value is TicketSnapshot {
+  if (!isRecord(value) || !isRecord(value.ticket)
+    || !isRecord(value.intelligence) || !isRecord(value.orchestration)) {
+    return false;
+  }
+  const { ticket, messages, intelligence, orchestration } = value;
+  return typeof ticket.id === "string"
+    && typeof ticket.shortId === "string"
+    && typeof ticket.status === "string"
+    && TICKET_STATUSES.has(ticket.status)
+    && typeof ticket.isResolved === "boolean"
+    && typeof ticket.feedbackSubmitted === "boolean"
+    && typeof ticket.createdAt === "string"
+    && Array.isArray(messages)
+    && messages.every(isChatMessage)
+    && isNullableString(intelligence.intent)
+    && isNullableString(intelligence.priority)
+    && isNullableString(intelligence.sentiment)
+    && (intelligence.refundAmount === null
+      || (typeof intelligence.refundAmount === "number" && Number.isFinite(intelligence.refundAmount)))
+    && isNullableString(intelligence.issueDescription)
+    && Array.isArray(orchestration.next)
+    && orchestration.next.every((node) => typeof node === "string" && NODE_NAMES.has(node as SupportNode))
+    && typeof orchestration.awaitingReview === "boolean"
+    && isNullableString(orchestration.escalationNotes)
+    && isNullableString(orchestration.supervisorNotes);
+}
+
+function isValidEventData(name: string, data: DataRecord): boolean {
+  if (name === "token") {
+    return typeof data.delta === "string";
+  }
+  if (name === "message") {
+    return isChatMessage(data.message);
+  }
+  if (name === "snapshot") {
+    return isSnapshot(data.snapshot);
+  }
+  if (name === "run_started") {
+    return typeof data.ticketId === "string" && typeof data.runId === "string";
+  }
+  if (name === "node") {
+    return typeof data.node === "string"
+      && NODE_NAMES.has(data.node as SupportNode)
+      && typeof data.status === "string"
+      && NODE_STATUSES.has(data.status as NodeStatus)
+      && typeof data.label === "string"
+      && (data.nextNode === null
+        || (typeof data.nextNode === "string" && NODE_NAMES.has(data.nextNode as SupportNode)));
+  }
+  if (name === "run_completed") {
+    return typeof data.ticketId === "string"
+      && typeof data.runId === "string"
+      && (data.status === "complete" || data.status === "review")
+      && typeof data.answer === "string";
+  }
+  if (name === "run_failed") {
+    return typeof data.ticketId === "string"
+      && typeof data.runId === "string"
+      && typeof data.code === "string"
+      && typeof data.message === "string"
+      && (data.stage === null
+        || (typeof data.stage === "string" && NODE_NAMES.has(data.stage as SupportNode)));
+  }
+  return false;
+}
 
 export function createSseParser(onEvent: EventCallback) {
   let buffer = "";
@@ -47,10 +161,10 @@ export function createSseParser(onEvent: EventCallback) {
         "Support stream event contains invalid JSON.",
       );
     }
-    if (data === null || typeof data !== "object" || Array.isArray(data)) {
+    if (!isRecord(data) || !isValidEventData(eventName, data)) {
       throw new StreamProtocolError(
         "invalid_event",
-        "Support stream event data must be an object.",
+        "Support stream event payload is invalid.",
       );
     }
     onEvent({ name: eventName, data } as SupportStreamEvent);
@@ -108,8 +222,23 @@ export async function readEventStream(
     throw new StreamProtocolError("missing_stream", "Response body is not readable.");
   }
   const reader = response.body.getReader();
-  const decoder = new TextDecoder();
-  const parser = createSseParser(onEvent);
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let terminal = false;
+  const parser = createSseParser((event) => {
+    if (terminal) {
+      throw new StreamProtocolError("invalid_event", "Support stream has events after completion.");
+    }
+    terminal = event.name === "run_completed" || event.name === "run_failed";
+    onEvent(event);
+  });
+
+  function decode(value?: Uint8Array, stream = false): string {
+    try {
+      return stream ? decoder.decode(value, { stream: true }) : decoder.decode(value);
+    } catch {
+      throw new StreamProtocolError("invalid_event", "Support stream contains invalid UTF-8.");
+    }
+  }
 
   try {
     while (true) {
@@ -117,10 +246,16 @@ export async function readEventStream(
       if (done) {
         break;
       }
-      parser.push(decoder.decode(value, { stream: true }));
+      parser.push(decode(value, true));
     }
-    parser.push(decoder.decode());
+    parser.push(decode());
     parser.end();
+    if (!terminal) {
+      throw new StreamProtocolError(
+        "truncated_event",
+        "Support stream ended before a terminal event.",
+      );
+    }
   } catch (error) {
     await reader.cancel(error);
     throw error;

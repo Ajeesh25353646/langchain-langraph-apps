@@ -1,7 +1,7 @@
 "use client";
 
 import { ChevronDown } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 import { getRawState } from "@/lib/api";
 
@@ -13,6 +13,14 @@ export function RawStateDisclosure({ ticketId }: RawStateDisclosureProps) {
   const [rawState, setRawState] = useState<Record<string, unknown> | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   async function load(open: boolean) {
     if (!open || rawState || loading) {
@@ -21,11 +29,18 @@ export function RawStateDisclosure({ ticketId }: RawStateDisclosureProps) {
     setLoading(true);
     setError(null);
     try {
-      setRawState(await getRawState(ticketId));
+      const next = await getRawState(ticketId);
+      if (mountedRef.current) {
+        setRawState(next);
+      }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Raw state is unavailable.");
+      if (mountedRef.current) {
+        setError(reason instanceof Error ? reason.message : "Raw state is unavailable.");
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) {
+        setLoading(false);
+      }
     }
   }
 

@@ -10,6 +10,7 @@ interface AgentRouteProps {
 
 const STATUS_LABELS: Record<NodeStatus, string> = {
   idle: "Ready",
+  unknown: "—",
   active: "Now",
   complete: "Done",
   review: "Review",
@@ -30,8 +31,8 @@ function combinedStatus(
   if (statuses.includes("blocked")) return "blocked";
   if (statuses.includes("review")) return "review";
   if (statuses.includes("active")) return "active";
-  if (statuses.every((status) => status === "complete")) return "complete";
-  if (statuses.includes("complete")) return "active";
+  if (statuses.includes("complete")) return "complete";
+  if (statuses.includes("unknown")) return "unknown";
   return "idle";
 }
 
@@ -75,7 +76,10 @@ export function AgentRoute({ nodeStates, activeLabel, compact = false }: AgentRo
       icon: UserRound,
     },
   ];
-  const hasStarted = Object.values(nodeStates).some((status) => status !== "idle");
+  const hasStarted = Object.values(nodeStates).some(
+    (status) => status !== "idle" && status !== "unknown",
+  );
+  const hasActive = Object.values(nodeStates).some((status) => status === "active");
 
   return (
     <aside className={`route-panel ${compact ? "mini-trace" : ""}`} aria-label="Live agent orchestration">
@@ -89,7 +93,7 @@ export function AgentRoute({ nodeStates, activeLabel, compact = false }: AgentRo
           </div>
           <span className={`route-status ${hasStarted ? "working" : ""}`}>
             <span className="status-dot" aria-hidden="true" />
-            {reviewStatus === "review" ? "Review" : hasStarted ? "Working" : "Ready"}
+            {reviewStatus === "review" ? "Review" : hasActive ? "Working" : hasStarted ? "Complete" : "Ready"}
           </span>
         </div>
       )}

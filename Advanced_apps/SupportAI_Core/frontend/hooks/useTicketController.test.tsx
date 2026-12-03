@@ -1,4 +1,4 @@
-import { act, renderHook, waitFor } from "@testing-library/react";
+import { act, render, renderHook, screen, waitFor } from "@testing-library/react";
 import { StrictMode, type PropsWithChildren } from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -28,6 +28,16 @@ const secondTicketId = "22222222-2222-4222-8222-222222222222";
 
 function StrictWrapper({ children }: PropsWithChildren) {
   return <StrictMode>{children}</StrictMode>;
+}
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason: unknown) => void;
+  const promise = new Promise<T>((resolvePromise, rejectPromise) => {
+    resolve = resolvePromise;
+    reject = rejectPromise;
+  });
+  return { promise, resolve, reject };
 }
 
 beforeEach(() => {
@@ -139,5 +149,106 @@ describe("useTicketController", () => {
     expect(result.current.messages).toEqual([]);
     expect(result.current.run.draftAnswer).toBe("");
     expect(result.current.run.status).toBe("idle");
+  });
+
+  it("ignores an old lifecycle action that completes after a new conversation", async () => {
+    const pendingResolve = deferred<ReturnType<typeof makeSnapshot>>();
+    vi.mocked(api.resolveTicket).mockReturnValue(pendingResolve.promise);
+    vi.mocked(api.createTicket).mockResolvedValue(makeSnapshot({ id: secondTicketId }));
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => void result.current.resolve());
+    await act(() => result.current.create());
+    await act(async () => {
+      pendingResolve.resolve(makeSnapshot({ messages: makeMessages(4) }));
+      await pendingResolve.promise;
+    });
+
+    expect(result.current.ticketId).toBe(secondTicketId);
+    expect(result.current.snapshot?.ticket.id).toBe(secondTicketId);
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it("ignores an old stream failure after a new conversation", async () => {
+    const pendingStream = deferred<void>();
+    vi.mocked(api.sendMessage).mockReturnValue(pendingStream.promise);
+    vi.mocked(api.createTicket).mockResolvedValue(makeSnapshot({ id: secondTicketId }));
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => void result.current.sendMessage("Old draft"));
+    await act(() => result.current.create());
+    await act(async () => {
+      pendingStream.reject(new api.ApiClientError(500, "failed", "Old request failed"));
+      await Promise.resolve();
+    });
+
+    expect(result.current.draft).toBe("");
+    expect(result.current.error).toBeNull();
+    expect(result.current.run.status).toBe("idle");
+    expect(result.current.messages).toEqual([]);
+  });
+
+  it("clears all ticket state when the URL ticket disappears", async () => {
+    vi.mocked(api.getTicket).mockResolvedValue(makeSnapshot({ messages: makeMessages(2) }));
+    function Probe({ id }: { id: string | null }) {
+      const current = useTicketController({ initialTicketId: id, autoCreate: false });
+      return (
+        <output data-testid="controller-state">
+          {JSON.stringify({
+            ticketId: current.ticketId,
+            snapshot: current.snapshot,
+            messages: current.messages,
+            loading: current.loading,
+          })}
+        </output>
+      );
+    }
+    const { rerender } = render(<Probe key={TEST_TICKET_ID} id={TEST_TICKET_ID} />);
+    await waitFor(() => expect(screen.getByTestId("controller-state")).toHaveTextContent("Question 0"));
+
+    rerender(<Probe key="no-ticket" id={null} />);
+
+    expect(screen.getByTestId("controller-state")).toHaveTextContent(
+      JSON.stringify({ ticketId: null, snapshot: null, messages: [], loading: false }),
+    );
+  });
+
+  it("rejects a lifecycle snapshot for a different ticket", async () => {
+    vi.mocked(api.resolveTicket).mockResolvedValue(makeSnapshot({ id: secondTicketId }));
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.resolve()).rejects.toThrow("invalid ticket snapshot");
+    });
+
+    expect(result.current.ticketId).toBe(TEST_TICKET_ID);
+    expect(result.current.snapshot?.ticket.id).toBe(TEST_TICKET_ID);
+    expect(result.current.error).toBe("The support service returned an invalid ticket snapshot.");
+  });
+
+  it("aborts the active stream when its view unmounts", async () => {
+    let signal: AbortSignal | undefined;
+    vi.mocked(api.sendMessage).mockImplementation((_id, _message, _callback, streamSignal) => {
+      signal = streamSignal;
+      return new Promise<void>(() => undefined);
+    });
+    const { result, unmount } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => void result.current.sendMessage("Navigate away"));
+    unmount();
+
+    expect(signal?.aborted).toBe(true);
   });
 });

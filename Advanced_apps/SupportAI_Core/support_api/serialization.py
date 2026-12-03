@@ -155,6 +155,7 @@ def build_snapshot(
             "next": list(state.next or ()) if state is not None else [],
             "awaitingReview": awaiting_review,
             "escalationNotes": reason,
+            "supervisorNotes": values.get("supervisor_notes"),
         },
     }
 

@@ -3,6 +3,7 @@
 import { AlertTriangle, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useState } from "react";
 
 import { AppHeader } from "@/components/brand/AppHeader";
 import { AgentRoute } from "@/components/orchestration/AgentRoute";
@@ -16,6 +17,7 @@ import { TranscriptPanel } from "./TranscriptPanel";
 
 export function OperationsDashboard({ initialTicketId = null }: { initialTicketId?: string | null }) {
   const router = useRouter();
+  const [actionError, setActionError] = useState<string | null>(null);
   const controller = useTicketController({
     initialTicketId,
     autoCreate: false,
@@ -34,8 +36,13 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
   } = controller;
 
   async function startConversation() {
-    const id = await create();
-    router.push(`/?ticket=${encodeURIComponent(id)}`);
+    setActionError(null);
+    try {
+      const id = await create();
+      router.push(`/?ticket=${encodeURIComponent(id)}`);
+    } catch {
+      setActionError("A conversation could not be started. Please try again.");
+    }
   }
 
   return (
@@ -53,6 +60,7 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
             <span className="empty-icon"><MessageSquare aria-hidden="true" /></span>
             <h1>No ticket selected</h1>
             <p>Start a customer conversation first. Its live transcript, agent route, and review state will appear here.</p>
+            {actionError && <p className="inline-error" role="alert">{actionError}</p>}
             <Link className="send-button" href="/">Start a conversation</Link>
           </div>
         </main>
@@ -86,7 +94,11 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
               streamingText={run.draftAnswer}
               activeLabel={run.activeLabel}
             >
-              <NotesPanel onSave={saveNotes} />
+              <NotesPanel
+                key={ticketId}
+                initialNotes={snapshot.orchestration.supervisorNotes}
+                onSave={saveNotes}
+              />
             </TranscriptPanel>
             <div className="ops-side">
               {snapshot.orchestration.awaitingReview && (
@@ -96,7 +108,7 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
                 />
               )}
               <AgentRoute nodeStates={run.nodeStates} activeLabel={run.activeLabel} compact />
-              <RawStateDisclosure ticketId={ticketId} />
+              <RawStateDisclosure key={ticketId} ticketId={ticketId} />
             </div>
           </div>
         </main>

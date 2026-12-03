@@ -10,5 +10,11 @@ export const metadata: Metadata = {
 export default async function OperationsPage({ searchParams }: PageProps<"/operations">) {
   await connection();
   const { ticket } = await searchParams;
-  return <OperationsDashboard initialTicketId={typeof ticket === "string" ? ticket : null} />;
+  const initialTicketId = typeof ticket === "string" ? ticket : null;
+  return (
+    <OperationsDashboard
+      key={initialTicketId ?? "no-ticket"}
+      initialTicketId={initialTicketId}
+    />
+  );
 }

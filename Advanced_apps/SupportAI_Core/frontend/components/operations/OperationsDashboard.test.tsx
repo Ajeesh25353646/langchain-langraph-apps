@@ -1,4 +1,4 @@
-import { render, screen, waitFor } from "@testing-library/react";
+import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -22,6 +22,14 @@ vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
   return { ...actual, getRawState: vi.fn() };
 });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => {
+    resolve = resolvePromise;
+  });
+  return { promise, resolve };
+}
 
 function controller(
   overrides: Partial<ReturnType<typeof useTicketController>> = {},
@@ -144,5 +152,75 @@ describe("OperationsDashboard", () => {
 
     expect(await screen.findByRole("alert")).toHaveTextContent("Review could not be saved.");
     expect(screen.getByRole("button", { name: "Approve refund" })).toBeEnabled();
+  });
+
+  it("restores existing notes and resets the editor for a different ticket", () => {
+    const current = controller({
+      snapshot: makeSnapshot({
+        orchestration: { supervisorNotes: "Existing investigation" },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    const { rerender } = render(<OperationsDashboard />);
+
+    expect(screen.getByRole("textbox", { name: "Supervisor notes" })).toHaveValue(
+      "Existing investigation",
+    );
+
+    vi.mocked(useTicketController).mockReturnValue(
+      controller({
+        ticketId: "22222222-2222-4222-8222-222222222222",
+        snapshot: makeSnapshot({
+          id: "22222222-2222-4222-8222-222222222222",
+          orchestration: { supervisorNotes: "Different ticket notes" },
+        }),
+      }),
+    );
+    rerender(<OperationsDashboard />);
+
+    expect(screen.getByRole("textbox", { name: "Supervisor notes" })).toHaveValue(
+      "Different ticket notes",
+    );
+  });
+
+  it("shows conversation creation failures in the empty state", async () => {
+    const user = userEvent.setup();
+    const current = controller({
+      ticketId: null,
+      snapshot: null,
+      messages: [],
+      create: vi.fn().mockRejectedValue(new Error("Network failed")),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<OperationsDashboard />);
+
+    await user.click(screen.getByRole("button", { name: "New conversation" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "A conversation could not be started. Please try again.",
+    );
+  });
+
+  it("discards raw state returned for the previous ticket", async () => {
+    const user = userEvent.setup();
+    const pendingRaw = deferred<Record<string, unknown>>();
+    vi.mocked(getRawState).mockReturnValue(pendingRaw.promise);
+    vi.mocked(useTicketController).mockReturnValue(controller());
+    const { rerender } = render(<OperationsDashboard />);
+    await user.click(screen.getByText("Raw state"));
+
+    vi.mocked(useTicketController).mockReturnValue(
+      controller({
+        ticketId: "22222222-2222-4222-8222-222222222222",
+        snapshot: makeSnapshot({ id: "22222222-2222-4222-8222-222222222222" }),
+      }),
+    );
+    rerender(<OperationsDashboard />);
+    await act(async () => {
+      pendingRaw.resolve({ intent: "refund" });
+      await pendingRaw.promise;
+    });
+
+    expect(screen.queryByText(/"intent": "refund"/)).not.toBeInTheDocument();
   });
 });

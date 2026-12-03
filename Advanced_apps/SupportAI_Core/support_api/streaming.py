@@ -163,7 +163,10 @@ def iter_message_events(
                     yield StreamEvent("token", {"delta": delta})
 
         final_state = graph.get_state(config)
-        if not response_parts and final_state is not None:
+        awaiting_review = final_state is not None and "human_review" in (
+            final_state.next or ()
+        )
+        if not response_parts and final_state is not None and not awaiting_review:
             for message in reversed(final_state.values.get("messages", [])):
                 if isinstance(message, AIMessage):
                     content = _content_text(message.content)
@@ -181,13 +184,19 @@ def iter_message_events(
                         )
                     break
 
+        if awaiting_review:
+            yield _node_event(
+                "human_review",
+                "review",
+                label="Human decision required",
+            )
         yield StreamEvent("snapshot", {"snapshot": snapshot_provider(final_state)})
         yield StreamEvent(
             "run_completed",
             {
                 "ticketId": ticket.id,
                 "runId": run_id,
-                "status": "complete",
+                "status": "review" if awaiting_review else "complete",
                 "answer": "".join(response_parts),
             },
         )

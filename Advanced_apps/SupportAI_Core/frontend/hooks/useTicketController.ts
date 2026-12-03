@@ -41,6 +41,14 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function invalidSnapshotError(): ApiClientError {
+  return new ApiClientError(
+    500,
+    "ticket_snapshot_mismatch",
+    "The support service returned an invalid ticket snapshot.",
+  );
+}
+
 export function useTicketController({
   initialTicketId,
   autoCreate,
@@ -60,6 +68,7 @@ export function useTicketController({
   const applySnapshot = useCallback((next: TicketSnapshot) => {
     setSnapshot(next);
     setMessages(next.messages);
+    dispatch({ name: "snapshot", data: { snapshot: next } });
   }, []);
 
   const create = useCallback(async (): Promise<string> => {
@@ -117,6 +126,9 @@ export function useTicketController({
     try {
       const next = await getTicket(id);
       if (generationRef.current === generation && ticketIdRef.current === id) {
+        if (next.ticket.id !== id) {
+          throw invalidSnapshotError();
+        }
         applySnapshot(next);
       }
     } catch (reason) {
@@ -132,22 +144,15 @@ export function useTicketController({
 
   useEffect(() => {
     if (initialTicketId) {
-      if (ticketIdRef.current !== initialTicketId) {
-        abortRef.current?.abort();
-        generationRef.current += 1;
-        ticketIdRef.current = initialTicketId;
-        setTicketId(initialTicketId);
-        setSnapshot(null);
-        setMessages([]);
-        dispatch({ name: "reset" });
-      }
       void reload();
     } else if (autoCreate) {
       void create();
-    } else {
-      ticketIdRef.current = null;
     }
   }, [autoCreate, create, initialTicketId, reload]);
+
+  useEffect(() => () => {
+    abortRef.current?.abort();
+  }, []);
 
   const sendMessage = useCallback(async (text?: string): Promise<void> => {
     const id = ticketIdRef.current;
@@ -173,7 +178,13 @@ export function useTicketController({
     });
 
     let failedEvent = false;
+    const isCurrent = () => generationRef.current === generation
+      && ticketIdRef.current === id
+      && abortRef.current === controller;
     const restoreDraft = () => {
+      if (!isCurrent()) {
+        return;
+      }
       setMessages((current) => current.filter((message) => message.id !== optimisticId));
       setDraft(content);
     };
@@ -183,15 +194,15 @@ export function useTicketController({
         id,
         content,
         (event) => {
-          if (
-            generationRef.current !== generation ||
-            ticketIdRef.current !== id ||
-            abortRef.current !== controller
-          ) {
+          if (!isCurrent()) {
             return;
           }
           if (event.name === "snapshot") {
+            if (event.data.snapshot.ticket.id !== id) {
+              throw invalidSnapshotError();
+            }
             applySnapshot(event.data.snapshot);
+            return;
           }
           if (event.name === "run_failed") {
             failedEvent = true;
@@ -201,11 +212,11 @@ export function useTicketController({
         },
         controller.signal,
       );
-      if (failedEvent) {
+      if (isCurrent() && failedEvent) {
         restoreDraft();
       }
     } catch (reason) {
-      if (isAbortError(reason)) {
+      if (isAbortError(reason) || !isCurrent()) {
         return;
       }
       const message = errorMessage(reason);
@@ -234,12 +245,21 @@ export function useTicketController({
       if (!id) {
         return;
       }
+      const generation = generationRef.current;
       setError(null);
       try {
-        applySnapshot(await action(id));
+        const next = await action(id);
+        if (generationRef.current !== generation || ticketIdRef.current !== id) {
+          return;
+        }
+        if (next.ticket.id !== id) {
+          throw invalidSnapshotError();
+        }
+        applySnapshot(next);
       } catch (reason) {
-        const message = errorMessage(reason);
-        setError(message);
+        if (generationRef.current === generation && ticketIdRef.current === id) {
+          setError(errorMessage(reason));
+        }
         throw reason;
       }
     },

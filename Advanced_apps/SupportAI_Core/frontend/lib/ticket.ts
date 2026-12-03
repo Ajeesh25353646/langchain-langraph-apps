@@ -12,6 +12,7 @@ export type SupportNode =
 
 export type NodeStatus =
   | "idle"
+  | "unknown"
   | "active"
   | "complete"
   | "review"
@@ -48,6 +49,7 @@ export interface OrchestrationInfo {
   next: string[];
   awaitingReview: boolean;
   escalationNotes: string | null;
+  supervisorNotes: string | null;
 }
 
 export interface TicketSnapshot {
@@ -79,7 +81,7 @@ export type SupportStreamEvent =
       data: {
         ticketId: string;
         runId: string;
-        status: "complete";
+        status: "complete" | "review";
         answer: string;
       };
     }

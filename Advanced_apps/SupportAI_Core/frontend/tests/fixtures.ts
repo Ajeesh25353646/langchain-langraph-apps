@@ -40,6 +40,7 @@ export function makeSnapshot(options: SnapshotOptions = {}): TicketSnapshot {
       next: [],
       awaitingReview: false,
       escalationNotes: null,
+      supervisorNotes: null,
       ...options.orchestration,
     },
   };

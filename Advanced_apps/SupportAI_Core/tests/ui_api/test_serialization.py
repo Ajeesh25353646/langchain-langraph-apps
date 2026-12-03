@@ -39,6 +39,7 @@ def test_review_snapshot_is_display_safe_and_does_not_mutate_state() -> None:
         "next": ["human_review"],
         "awaitingReview": True,
         "escalationNotes": "Refund exceeds the autonomous limit.",
+        "supervisorNotes": None,
     }
     assert source.values["messages"][0].content == (
         "<USER_INPUT>\n[NAME] needs help\n</USER_INPUT>"
@@ -79,6 +80,7 @@ def test_empty_graph_state_produces_an_honest_empty_ticket() -> None:
         "next": [],
         "awaitingReview": False,
         "escalationNotes": None,
+        "supervisorNotes": None,
     }
     assert build_raw_state(None) == {}
 

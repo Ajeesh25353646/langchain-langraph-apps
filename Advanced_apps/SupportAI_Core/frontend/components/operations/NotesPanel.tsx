@@ -4,11 +4,12 @@ import { ChevronDown } from "lucide-react";
 import { useState, type FormEvent } from "react";
 
 interface NotesPanelProps {
+  initialNotes: string | null;
   onSave: (notes: string) => Promise<void>;
 }
 
-export function NotesPanel({ onSave }: NotesPanelProps) {
-  const [notes, setNotes] = useState("");
+export function NotesPanel({ initialNotes, onSave }: NotesPanelProps) {
+  const [notes, setNotes] = useState(initialNotes ?? "");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);

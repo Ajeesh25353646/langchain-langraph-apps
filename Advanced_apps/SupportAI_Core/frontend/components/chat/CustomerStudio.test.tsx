@@ -32,9 +32,9 @@ function controller(
     create: vi.fn(),
     reload: vi.fn(),
     sendMessage: vi.fn(),
-    resolve: vi.fn(),
+    resolve: vi.fn().mockResolvedValue(undefined),
     submitFeedback: vi.fn(),
-    escalate: vi.fn(),
+    escalate: vi.fn().mockResolvedValue(undefined),
     saveNotes: vi.fn(),
     review: vi.fn(),
     ...overrides,
@@ -82,6 +82,22 @@ describe("CustomerStudio", () => {
     expect(current.escalate).toHaveBeenCalledOnce();
   });
 
+  it("does not offer resolution or escalation while human review is pending", () => {
+    const current = controller({
+      messages: makeMessages(8),
+      snapshot: makeSnapshot({
+        messages: makeMessages(8),
+        ticket: { status: "review" },
+        orchestration: { awaitingReview: true, next: ["human_review"] },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.queryByRole("button", { name: "Mark as resolved" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Talk to a human representative" })).not.toBeInTheDocument();
+  });
+
   it("submits positive feedback and a negative comment", async () => {
     const user = userEvent.setup();
     const current = controller({
@@ -108,6 +124,23 @@ describe("CustomerStudio", () => {
     rerender(<CustomerStudio />);
     expect(screen.getByText("Feedback recorded. Thank you.")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Satisfied" })).not.toBeInTheDocument();
+  });
+
+  it("shows a retryable feedback error instead of an unhandled rejection", async () => {
+    const user = userEvent.setup();
+    const current = controller({
+      snapshot: makeSnapshot({ ticket: { isResolved: true, status: "resolved" } }),
+      submitFeedback: vi.fn().mockRejectedValue(new Error("Network failed")),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    await user.click(screen.getByRole("button", { name: "Satisfied" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Feedback could not be sent. Please try again.",
+    );
+    expect(screen.getByRole("button", { name: "Satisfied" })).toBeEnabled();
   });
 
   it("keeps a failed draft available for retry", async () => {

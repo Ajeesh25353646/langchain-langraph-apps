@@ -161,6 +161,39 @@ def test_inquiry_tokens_stream_and_guardrail_blocks_are_safe() -> None:
     assert "secret" not in json.dumps(blocked_events[1].data)
 
 
+def test_interrupted_run_pauses_at_review_without_completing_response() -> None:
+    graph = FakeGraph(
+        chunks=[{"type": "updates", "data": {"escalation": {"refund_amount": 1250}}}],
+        state=make_state(next_nodes=("human_review",)),
+    )
+    ticket = TicketRegistry().create()
+
+    events = list(
+        iter_message_events(
+            graph,
+            ticket,
+            "Refund this order",
+            lambda current: build_snapshot(ticket, current),
+        )
+    )
+
+    assert events[-3].name == "node"
+    assert events[-3].data == {
+        "node": "human_review",
+        "status": "review",
+        "label": "Human decision required",
+        "nextNode": None,
+    }
+    assert events[-2].name == "snapshot"
+    assert events[-1].data["status"] == "review"
+    assert not any(
+        event.name == "node"
+        and event.data["node"] == "respond"
+        and event.data["status"] == "complete"
+        for event in events
+    )
+
+
 def test_graph_exception_becomes_a_safe_run_failed_event() -> None:
     graph = FakeGraph(stream_error=RuntimeError("api_key=must-not-leak"))
     ticket = TicketRegistry().create()

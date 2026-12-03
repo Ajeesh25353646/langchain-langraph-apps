@@ -1,4 +1,7 @@
 import json
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 from fastapi.testclient import TestClient
 from langgraph.types import Command
@@ -93,6 +96,19 @@ def test_escalation_and_notes_use_the_existing_state_updates() -> None:
         {"supervisor_notes": "Check the payment receipt"},
         None,
     )
+    assert notes.json()["orchestration"]["supervisorNotes"] == "Check the payment receipt"
+
+
+def test_resolution_during_review_is_a_safe_conflict() -> None:
+    graph = FakeGraph(state=make_state(next_nodes=("human_review",)))
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    response = client.post(f"/api/tickets/{ticket_id}/resolve")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "review_pending"
+    assert client.get(f"/api/tickets/{ticket_id}").json()["ticket"]["isResolved"] is False
 
 
 def test_review_resumes_the_same_thread_with_command() -> None:
@@ -159,3 +175,76 @@ def test_raw_state_is_allowlisted_and_redacted() -> None:
     assert raw["messages"][0]["content"] == "[NAME] needs help"
     assert "api_key" not in raw
     assert "must-never-leave-the-server" not in json.dumps(raw)
+
+
+def test_concurrent_feedback_logs_once_and_returns_one_conflict() -> None:
+    class BlockingLogger(RecordingLogger):
+        def __init__(self) -> None:
+            super().__init__()
+            self.entered = threading.Event()
+            self.release = threading.Event()
+
+        def __call__(self, state: dict, ticket_id: str) -> None:
+            self.calls.append((state, ticket_id))
+            self.entered.set()
+            assert self.release.wait(1)
+
+    graph = FakeGraph()
+    registry = TicketRegistry()
+    logger = BlockingLogger()
+    client = TestClient(create_app(graph, logger, registry=registry))
+    ticket_id = create_ticket(client)
+
+    def submit() -> int:
+        return client.post(
+            f"/api/tickets/{ticket_id}/feedback",
+            json={"rating": "thumbs_down", "comment": "Too slow"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(submit)
+        assert logger.entered.wait(1)
+        second = pool.submit(submit)
+        time.sleep(0.05)
+        logger.release.set()
+        statuses = sorted([first.result(timeout=2), second.result(timeout=2)])
+
+    assert statuses == [200, 409]
+    assert len(logger.calls) == 1
+
+
+def test_concurrent_review_resumes_once_and_returns_one_conflict() -> None:
+    class BlockingReviewGraph(FakeGraph):
+        def __init__(self) -> None:
+            super().__init__(state=make_state(next_nodes=("human_review",)))
+            self.entered = threading.Event()
+            self.release = threading.Event()
+
+        def invoke(self, command: Command, config: dict) -> dict:
+            self.invoke_calls.append((command, config))
+            self.entered.set()
+            assert self.release.wait(1)
+            self.state.values["is_approved"] = command.resume["approved"]
+            self.state.next = ()
+            return self.state.values
+
+    graph = BlockingReviewGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    def review() -> int:
+        return client.post(
+            f"/api/tickets/{ticket_id}/review",
+            json={"approved": True, "comment": "Verified"},
+        ).status_code
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(review)
+        assert graph.entered.wait(1)
+        second = pool.submit(review)
+        time.sleep(0.05)
+        graph.release.set()
+        statuses = sorted([first.result(timeout=2), second.result(timeout=2)])
+
+    assert statuses == [200, 409]
+    assert len(graph.invoke_calls) == 1

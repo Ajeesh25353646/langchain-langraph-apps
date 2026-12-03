@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
 
+import { makeMessages, makeSnapshot } from "@/tests/fixtures";
+
 import { createInitialRunState, runReducer } from "./runReducer";
 
 describe("runReducer", () => {
@@ -47,7 +49,7 @@ describe("runReducer", () => {
 
     state = runReducer(state, {
       name: "snapshot",
-      data: { snapshot: {} as never },
+      data: { snapshot: makeSnapshot() },
     });
     expect(state.draftAnswer).toBe("");
   });
@@ -86,5 +88,55 @@ describe("runReducer", () => {
     expect(state.status).toBe("complete");
     expect(state.draftAnswer).toBe("");
     expect(state.error).toBeNull();
+  });
+
+  it("keeps an interrupted run paused at human review", () => {
+    let state = runReducer(createInitialRunState(), {
+      name: "run_started",
+      data: { ticketId: "ticket-1", runId: "run-1" },
+    });
+    state = runReducer(state, {
+      name: "node",
+      data: {
+        node: "human_review",
+        status: "review",
+        label: "Human decision required",
+        nextNode: null,
+      },
+    });
+    state = runReducer(state, {
+      name: "run_completed",
+      data: { ticketId: "ticket-1", runId: "run-1", status: "review", answer: "" },
+    });
+
+    expect(state.status).toBe("review");
+    expect(state.nodeStates.human_review).toBe("review");
+    expect(state.nodeStates.respond).toBe("idle");
+    expect(state.activeLabel).toBe("Human decision required");
+  });
+
+  it("reconstructs review and completed routes from authoritative snapshots", () => {
+    const review = runReducer(createInitialRunState(), {
+      name: "snapshot",
+      data: {
+        snapshot: makeSnapshot({
+          messages: makeMessages(2),
+          orchestration: { awaitingReview: true, next: ["human_review"] },
+        }),
+      },
+    });
+
+    expect(review.status).toBe("review");
+    expect(review.nodeStates.human_review).toBe("review");
+    expect(review.nodeStates.respond).toBe("unknown");
+    expect(review.nodeStates.guardrail).toBe("unknown");
+
+    const approved = runReducer(review, {
+      name: "snapshot",
+      data: { snapshot: makeSnapshot({ messages: makeMessages(2) }) },
+    });
+    expect(approved.status).toBe("complete");
+    expect(approved.nodeStates.respond).toBe("complete");
+    expect(approved.activeLabel).toBe("Response ready");
   });
 });

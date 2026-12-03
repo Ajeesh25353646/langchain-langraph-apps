@@ -64,6 +64,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
   }, [queryTicket, router, ticketId]);
 
   const isResolved = snapshot?.ticket.isResolved ?? false;
+  const awaitingReview = snapshot?.orchestration.awaitingReview ?? false;
   const showWelcome = messages.length === 0 && !run.draftAnswer && !isResolved;
   const displayError = error ?? run.error;
   const hasIntelligence = snapshot
@@ -138,13 +139,21 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
               </div>
             )}
 
-            {!isResolved && messages.length >= 4 && (
+            {!isResolved && !awaitingReview && messages.length >= 4 && (
               <div className="ticket-actions">
-                <button className="secondary-action" type="button" onClick={() => void resolve()}>
+                <button
+                  className="secondary-action"
+                  type="button"
+                  onClick={() => void resolve().catch(() => undefined)}
+                >
                   Mark as resolved
                 </button>
                 {messages.length >= 8 && (
-                  <button className="secondary-action" type="button" onClick={() => void escalate()}>
+                  <button
+                    className="secondary-action"
+                    type="button"
+                    onClick={() => void escalate().catch(() => undefined)}
+                  >
                     Talk to a human representative
                   </button>
                 )}

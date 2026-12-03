@@ -6,6 +6,7 @@ import { makeSnapshot } from "../tests/fixtures";
 interface ApiFixtureOptions {
   snapshot?: TicketSnapshot;
   failStream?: boolean;
+  delayStream?: boolean;
 }
 
 function event(name: string, data: unknown): string {
@@ -16,6 +17,33 @@ export async function mockSupportApi(page: Page, options: ApiFixtureOptions = {}
   let state = structuredClone(options.snapshot ?? makeSnapshot());
   const ticketId = state.ticket.id;
   const answer = "I can help with that. I’m checking the details now.";
+  let releaseDelayedStream: (() => void) | undefined;
+  let streamAborted = false;
+
+  function finalizeStream() {
+    state = makeSnapshot({
+      id: ticketId,
+      ticket: state.ticket,
+      messages: [
+        { id: "user-1", role: "user", content: "Checkout fails" },
+        { id: "ai-1", role: "assistant", content: answer },
+      ],
+      intelligence: {
+        intent: "inquiry",
+        priority: "medium",
+        sentiment: "neutral",
+        issueDescription: "Checkout payment issue",
+      },
+    });
+  }
+
+  page.on("requestfailed", (request) => {
+    if (options.delayStream && new URL(request.url()).pathname.endsWith("/messages")) {
+      streamAborted = true;
+      finalizeStream();
+      releaseDelayedStream?.();
+    }
+  });
 
   await page.route("**/api/**", async (route) => {
     const request = route.request();
@@ -47,20 +75,12 @@ export async function mockSupportApi(page: Page, options: ApiFixtureOptions = {}
             }),
         });
       }
-      state = makeSnapshot({
-        id: ticketId,
-        ticket: state.ticket,
-        messages: [
-          { id: "user-1", role: "user", content: "Checkout fails" },
-          { id: "ai-1", role: "assistant", content: answer },
-        ],
-        intelligence: {
-          intent: "inquiry",
-          priority: "medium",
-          sentiment: "neutral",
-          issueDescription: "Checkout payment issue",
-        },
-      });
+      finalizeStream();
+      if (options.delayStream) {
+        await new Promise<void>((resolve) => {
+          releaseDelayedStream = resolve;
+        });
+      }
       return route.fulfill({
         status: 200,
         contentType: "text/event-stream",
@@ -99,7 +119,7 @@ export async function mockSupportApi(page: Page, options: ApiFixtureOptions = {}
             status: "complete",
             answer,
           }),
-      });
+      }).catch(() => undefined);
     }
     if (path === `/api/tickets/${ticketId}/resolve` && method === "POST") {
       state.ticket = { ...state.ticket, isResolved: true, status: "resolved" };
@@ -114,10 +134,15 @@ export async function mockSupportApi(page: Page, options: ApiFixtureOptions = {}
       return json(state);
     }
     if (path === `/api/tickets/${ticketId}/supervisor-notes` && method === "POST") {
+      state.orchestration = {
+        ...state.orchestration,
+        supervisorNotes: request.postDataJSON().notes,
+      };
       return json(state);
     }
     if (path === `/api/tickets/${ticketId}/review` && method === "POST") {
       state.orchestration = { ...state.orchestration, awaitingReview: false, next: [] };
+      state.ticket = { ...state.ticket, status: "active" };
       return json(state);
     }
     if (path === `/api/tickets/${ticketId}/raw-state` && method === "GET") {
@@ -129,7 +154,11 @@ export async function mockSupportApi(page: Page, options: ApiFixtureOptions = {}
     return json({ error: { code: "not_found", message: "Not found." } }, 404);
   });
 
-  return { getSnapshot: () => state };
+  return {
+    getSnapshot: () => state,
+    releaseStream: () => releaseDelayedStream?.(),
+    streamAborted: () => streamAborted,
+  };
 }
 
 export function watchConsole(page: Page): string[] {
@@ -151,8 +180,11 @@ export async function expectNoOverflow(page: Page) {
 }
 
 export async function capture(page: Page, testInfo: TestInfo, name: string) {
+  await page.locator(".page-loading").waitFor({ state: "hidden" });
+  await page.evaluate(() => document.fonts.ready);
   await page.screenshot({
     path: testInfo.outputPath(`${name}.png`),
     fullPage: true,
+    animations: "disabled",
   });
 }
