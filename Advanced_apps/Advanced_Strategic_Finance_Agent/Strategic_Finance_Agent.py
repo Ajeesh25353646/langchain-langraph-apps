@@ -32,9 +32,47 @@ def get_api_key(key_name: str, env_var: str) -> str:
     return os.getenv(env_var)
 
 
+# Stable GA model. `gemini-3.1-flash-lite-preview` was a preview string whose
+# stable sibling `gemini-3.1-flash-lite` has a 2027-05-07 shutdown, with
+# `gemini-3.5-flash-lite` named by Google as the replacement.
+GEMINI_MODEL = "gemini-3.5-flash-lite"
+
 # Initialize Model with API Key
 google_api_key = get_api_key("google_genai", "GOOGLE_API_KEY")
-model = ChatGoogleGenerativeAI(model="gemini-3.1-flash-lite-preview", google_api_key=google_api_key) if google_api_key else ChatGoogleGenerativeAI(model="gemini-3.1-flash-lite-preview")
+model = ChatGoogleGenerativeAI(model=GEMINI_MODEL, google_api_key=google_api_key) if google_api_key else ChatGoogleGenerativeAI(model=GEMINI_MODEL)
+
+
+def classify_model_error(exc: Exception) -> str:
+    """Turn a raw Gemini/HTTP failure into a message the operator can act on.
+
+    A revoked key otherwise reaches the user as a ChatGoogleGenerativeAIError
+    stack trace naming only the `cfo_advisor` task.
+    """
+    text = str(exc)
+
+    if "API_KEY_INVALID" in text or "API key not valid" in text:
+        return (
+            "🔑 **Google rejected the API key.** `GOOGLE_API_KEY` is invalid or revoked. "
+            "Get a new one at https://aistudio.google.com/apikey, then update it in "
+            "**Streamlit Cloud → Settings → Secrets** (deployed) or `.env` / "
+            ".streamlit/secrets.toml (local) and restart the app."
+        )
+    if "NOT_FOUND" in text or "is not found" in text:
+        return (
+            f"🤖 **Model `{GEMINI_MODEL}` is not available to this API key.** "
+            "Check the model string against https://ai.google.dev/docs/models "
+            "and verify the key has the Gemini API enabled."
+        )
+    if "PERMISSION_DENIED" in text or "is not enabled" in text:
+        return (
+            "🚫 **The Gemini API is not enabled for this key's project.** "
+            "Enable it in Google Cloud Console → APIs & Services, or use an "
+            "AI Studio key from https://aistudio.google.com/apikey."
+        )
+    if "429" in text or "RESOURCE_EXHAUSTED" in text or "rate limit" in text.lower():
+        return "⏳ **Rate limited by Gemini.** Wait a moment and try again."
+
+    return f"⚠️ The AI model call failed: {text[:300]}"
 
 
 # --- Define Tools ---
@@ -200,7 +238,12 @@ if st.runtime.exists():
             st.write("🔍 Agent 1: Fetching real-time exchange rates...")
             st.write("📰 Agent 2: Analyzing market news & central bank signals...")
             st.write("🧠 Agent 3: CFO Strategist formulating recommendation...")
-            result = app.invoke(inputs)
+            try:
+                result = app.invoke(inputs)
+            except Exception as exc:  # surface a fixable message, not a traceback
+                status.update(label="❌ Analysis failed", state="error")
+                st.error(classify_model_error(exc))
+                st.stop()
             status.update(label="✅ Analysis complete!", state="complete")
         
         # Display Results

@@ -280,7 +280,7 @@ flowchart LR
         FX["ExchangeRate API - Primary FX data"]
         T["Tavily Search - AI web search"]
         DDG["DuckDuckGo - Zero-cost fallback"]
-        GEM["Gemini 3.1 Flash Lite - Strategic reasoning"]
+        GEM["Gemini 3.5 Flash Lite - Strategic reasoning"]
     end
 
     Input --> R
@@ -321,7 +321,7 @@ flowchart LR
         <li><strong>Tier 1 (Primary):</strong> ExchangeRate API v6 — dedicated FX endpoint, 10s timeout</li>
         <li><strong>Tier 2 (Fallback 1):</strong> Tavily Search — AI-native structured markdown results</li>
         <li><strong>Tier 3 (Fallback 2):</strong> DuckDuckGo — zero-cost always-available safety net</li>
-        <li>Gemini 3.1 Flash Lite provides 1M+ token context window for the CFO strategist</li>
+        <li>Gemini 3.5 Flash Lite provides 1M+ token context window for the CFO strategist</li>
       </ul>
     </div>
   </div>
@@ -363,7 +363,7 @@ flowchart TD
 
     subgraph N3D["senior_strategist"]
         PROMPT["Build CFO prompt<br/>with context + rate + news"]
-        LLM["Gemini 3.1 Flash Lite<br/>synthesizes recommendation"]
+        LLM["Gemini 3.5 Flash Lite<br/>synthesizes recommendation"]
     end
 
     N3D --> RETURN3["RETURN: { final_recommendation: strategy }"]
@@ -393,7 +393,7 @@ flowchart TD
     </div>
     <div class="card">
       <h3>Node 3: senior_strategist</h3>
-      <p>CFO-level advisor invoked with Gemini 3.1 Flash Lite. The prompt includes full context, current rate, and market news.</p>
+      <p>CFO-level advisor invoked with Gemini 3.5 Flash Lite. The prompt includes full context, current rate, and market news.</p>
       <ul>
         <li>Extracts the likely current rate from raw data</li>
         <li>Analyzes short-term trend (Bullish/Bearish)</li>
@@ -447,7 +447,7 @@ flowchart LR
     subgraph A3["Agent 3: CFO Advisor"]
         A3FN["senior_strategist()"]
         A3FILE["Strategic_Finance_Agent.py:102-143"]
-        A3TOOL["Gemini 3.1 Flash Lite"]
+        A3TOOL["Gemini 3.5 Flash Lite"]
         A3OUT["Output: final_recommendation"]
     end
 
@@ -470,7 +470,7 @@ flowchart LR
     <div class="card">
       <h3>CFO Advisor</h3>
       <code class="file-path">Strategic_Finance_Agent.py:102-143</code>
-      <p>Uses Gemini 3.1 Flash Lite with 1M+ token context. Prompted as a CFO-level advisor with 4 mandatory analysis steps: extract rate, analyze trend, assess volatility, formulate strategy.</p>
+      <p>Uses Gemini 3.5 Flash Lite with 1M+ token context. Prompted as a CFO-level advisor with 4 mandatory analysis steps: extract rate, analyze trend, assess volatility, formulate strategy.</p>
     </div>
     <div class="card">
       <h3>Key Design Decision</h3>
@@ -608,7 +608,7 @@ flowchart TB
     <div class="stat-card">
       <div class="stat-value">1M+</div>
       <div class="stat-label">Token Context</div>
-      <div class="stat-detail">Gemini 3.1 Flash Lite</div>
+      <div class="stat-detail">Gemini 3.5 Flash Lite</div>
     </div>
     <div class="stat-card">
       <div class="stat-value">10s</div>

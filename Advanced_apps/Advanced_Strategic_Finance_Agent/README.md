@@ -2,12 +2,12 @@
 
 [![Python 3.9+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![LangGraph](https://img.shields.io/badge/Orchestration-LangGraph-purple.svg)](https://github.com/langchain-ai/langgraph)
-[![Gemini](https://img.shields.io/badge/LLM-Gemini--3.1--Flash--Lite-green.svg)](https://ai.google.dev/)
+[![Gemini](https://img.shields.io/badge/LLM-Gemini--3.5--Flash--Lite-green.svg)](https://ai.google.dev/)
 [![Streamlit App](https://img.shields.io/badge/Streamlit-Cloud-FF4B4B?logo=streamlit)](https://forex-advisor-agent.streamlit.app/)
 [![Tests](https://img.shields.io/badge/Tests-10%20%2F%2010%20passing-brightgreen.svg)](#-comprehensive-testing-with-mocked-dependencies)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 
-**Strategic Forex Intelligence Agent** is a multi-agent financial advisor built with **LangGraph** and **Gemini 3.1 Flash Lite**. It delivers CFO-level foreign exchange (FX) strategy recommendations by orchestrating three specialized agents across real-time market data, economic intelligence, and strategic reasoning.
+**Strategic Forex Intelligence Agent** is a multi-agent financial advisor built with **LangGraph** and **Gemini 3.5 Flash Lite**. It delivers CFO-level foreign exchange (FX) strategy recommendations by orchestrating three specialized agents across real-time market data, economic intelligence, and strategic reasoning.
 
 While conventional currency converters display rates without context, this system analyzes central bank signals, economic forecasts, and business deadlines to recommend *when* and *how* to move capital. A task that takes finance teams 2-3 hours of manual research is reduced to ~15 seconds.
 
@@ -19,7 +19,7 @@ While conventional currency converters display rates without context, this syste
 
 ```
 Advanced_Strategic_Finance_Agent/
-├── Strategic_Finance_Agent.py        # LangGraph state machine (3 agents, Gemini 3.1 Flash Lite)
+├── Strategic_Finance_Agent.py        # LangGraph state machine (3 agents, Gemini 3.5 Flash Lite)
 ├── test_agent.py                     # 10 comprehensive tests with mocked dependencies
 ├── requirements.txt                  # Python dependencies
 ├── .env                              # API keys (gitignored — safe)
@@ -68,7 +68,7 @@ flowchart TD
         FXAPI[ExchangeRate API<br/>Primary Source]:::tools
         Tavily[Tavily Search<br/>AI-Native Fallback]:::tools
         DDG[DuckDuckGo<br/>Zero-Cost Safety Net]:::tools
-        Gemini[Gemini 3.1 Flash Lite<br/>1M+ Token Context]:::tools
+        Gemini[Gemini 3.5 Flash Lite<br/>1M+ Token Context]:::tools
     end
 
     %% Flow
@@ -152,8 +152,8 @@ Each tier tags its output to maintain transparency: the CFO Advisor and end user
 ### 3. **Real-Time Market Intelligence Pipeline**
 The system doesn't make decisions on stale data. It fetches **live exchange rates** via the ExchangeRate API (timeout: 10s) and simultaneously queries **Tavily Search** for high-impact economic signals: central bank interest rate decisions, inflation data, geopolitical events, and 30-day volatility forecasts. The News Intel node aggregates three context-aware queries per invocation, ensuring the strategist has the full picture.
 
-### 4. **CFO-Grade Strategy Generation with Gemini 3.1 Flash Lite**
-The `senior_strategist` node uses **Gemini 3.1 Flash Lite** with its **1M+ token context window** to ingest entire central bank transcripts and volatility reports without truncation. The model is prompted as a CFO-level advisor and must:
+### 4. **CFO-Grade Strategy Generation with Gemini 3.5 Flash Lite**
+The `senior_strategist` node uses **Gemini 3.5 Flash Lite** with its **1M+ token context window** to ingest entire central bank transcripts and volatility reports without truncation. The model is prompted as a CFO-level advisor and must:
 1. Extract the current exchange rate from raw data
 2. Analyze short-term trends (Bullish/Bearish) based on economic news
 3. Assess volatility and market stability
@@ -217,7 +217,7 @@ The application is live and accessible at [forex-advisor-agent.streamlit.app](ht
 ### 1. Why LangGraph Over Standard LangChain?
 In high-stakes strategic finance, linear chains fail when data is missing or ambiguous. While this MVP follows a **Directed Acyclic Graph (DAG)**, LangGraph was chosen specifically for its **Persistence Layer** and **State Management**. By separating "Market Research" from "Strategic Reasoning," we prevent **context pollution**, ensuring the LLM focuses on synthesis rather than raw data retrieval, which significantly reduces hallucination rates in FX calculations.
 
-### 2. Why Gemini 3.1 Flash Lite Over Pro Models?
+### 2. Why Gemini 3.5 Flash Lite Over Pro Models?
 The obvious choice for a "CFO-level advisor" would be the most powerful model available. We chose Flash Lite for three concrete reasons:
 - **Context Window**: Its **1M+ token window** is mission-critical. The `news_intel` node can ingest multiple central bank transcripts and 30-day volatility reports without truncation. Pro models typically cap at 128K tokens, requiring aggressive summarization that loses nuance.
 - **Latency**: Flash Lite delivers sub-second inference, essential for a real-time CFO dashboard.
@@ -239,7 +239,7 @@ The `st.runtime.exists()` pattern (introduced in Streamlit v1.46.0) enables the 
 | Category | Technology | Purpose |
 |----------|------------|---------|
 | **Orchestration** | LangGraph | Stateful 3-agent DAG coordination |
-| **LLM** | Gemini 3.1 Flash Lite | Strategic reasoning (1M+ token context) |
+| **LLM** | Gemini 3.5 Flash Lite | Strategic reasoning (1M+ token context) |
 | **Primary Search** | Tavily (AI-optimized) | Structured markdown market intelligence |
 | **Fallback Search** | DuckDuckGo (zero-cost) | Circuit breaker for API outages |
 | **FX Data** | ExchangeRate API | Dedicated live currency conversion |
