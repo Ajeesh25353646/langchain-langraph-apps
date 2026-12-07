@@ -245,16 +245,15 @@ class SupportState(TypedDict):
 _LLM_INSTANCE = None
 
 def get_llm():
-    """Get or create the LLM singleton (DeepSeek V4 Flash Free via OpenCode Zen)."""
+    """Get or create the LLM singleton (Gemini 3.5 Flash-Lite via Google)."""
     global _LLM_INSTANCE
     if _LLM_INSTANCE is None:
-        print("[LLM] Creating ChatOpenAI instance (DeepSeek V4 Flash Free via OpenCode Zen)")
+        print("[LLM] Creating ChatOpenAI instance (Gemini 3.5 Flash-Lite via Google)")
         _llm_create_start = time.time()
         _LLM_INSTANCE = ChatOpenAI(
-            model="deepseek-v4-flash-free",
-            api_key=os.environ.get("ZEN_API_KEY"),
-            base_url="https://opencode.ai/zen/v1",
-            temperature=0,
+            model="gemini-3.5-flash-lite",
+            api_key=os.environ.get("GOOGLE_API_KEY"),
+            base_url="https://generativelanguage.googleapis.com/v1beta/openai/",
             max_retries=6,
         )
         log_timing("LLM creation", _llm_create_start)
@@ -303,7 +302,7 @@ def setup_retriever():
         raise ValueError("PINECONE_API_KEY is not set. Please add it to your .env file.")
 
     pc = Pinecone(api_key=api_key)
-    index_name = "support-kb"
+    index_name = "support-kb-bge-base-768"
     log_timing("RETRIEVER Pinecone connection", _pinecone_start)
     
     # Check if index exists (sentinel file cache to skip API call on restarts)
