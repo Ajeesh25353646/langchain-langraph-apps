@@ -73,7 +73,11 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
 
   return (
     <>
-      <AppHeader view="customer" ticketId={ticketId} onNewConversation={() => void create()} />
+      <AppHeader
+        view="customer"
+        ticketId={ticketId}
+        onNewConversation={() => void create().catch(() => undefined)}
+      />
       <div className="sr-only" aria-live="polite">
         {displayError ?? run.activeLabel ?? snapshot?.ticket.status ?? "Loading support"}
       </div>
