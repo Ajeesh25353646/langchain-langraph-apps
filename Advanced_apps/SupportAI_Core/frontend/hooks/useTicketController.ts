@@ -146,7 +146,7 @@ export function useTicketController({
     if (initialTicketId) {
       void reload();
     } else if (autoCreate) {
-      void create();
+      void create().catch(() => undefined);
     }
   }, [autoCreate, create, initialTicketId, reload]);
 
