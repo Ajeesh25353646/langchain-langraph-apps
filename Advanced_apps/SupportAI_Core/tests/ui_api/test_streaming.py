@@ -77,6 +77,38 @@ def test_technical_run_preserves_node_and_token_order() -> None:
     assert kwargs == {"stream_mode": ["updates", "messages"], "version": "v2"}
 
 
+def test_interrupt_chunk_is_not_emitted_as_node_event() -> None:
+    graph = FakeGraph(
+        chunks=[
+            {"type": "updates", "data": {"guardrail": {"is_blocked": False}}},
+            {"type": "updates", "data": {"triage": {"intent": "refund"}}},
+            {
+                "type": "updates",
+                "data": {"escalation": {"requires_human_approval": True}},
+            },
+            {"type": "updates", "data": {"__interrupt__": [{"value": {"type": "human_approval"}}]}},
+        ],
+        state=make_state(next_nodes=("human_review",)),
+    )
+    ticket = TicketRegistry().create()
+
+    events = list(
+        iter_message_events(
+            graph,
+            ticket,
+            "I want a refund of ₹5,000",
+            lambda state: build_snapshot(ticket, state),
+        )
+    )
+
+    node_names = [
+        event.data["node"] for event in events if event.name == "node"
+    ]
+    assert "__interrupt__" not in node_names
+    assert events[-1].name == "run_completed"
+    assert events[-1].data["status"] == "review"
+
+
 def test_off_topic_run_emits_one_complete_fallback_message() -> None:
     state = make_state(
         {

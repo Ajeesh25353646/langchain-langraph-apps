@@ -130,6 +130,8 @@ def iter_message_events(
             chunk_type = chunk.get("type")
             if chunk_type == "updates":
                 for node_name, raw_state in chunk.get("data", {}).items():
+                    if node_name not in NODE_LABELS:
+                        continue
                     node_state = raw_state if isinstance(raw_state, dict) else {}
                     next_node = _next_node(node_name, node_state)
                     if node_name == "guardrail" and node_state.get("is_blocked"):
