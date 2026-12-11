@@ -221,6 +221,36 @@ def test_sse_encoding_is_compact_utf8() -> None:
     assert encoded.decode("utf-8") == 'event: token\ndata: {"delta":"₹"}\n\n'
 
 
+def test_technical_flag_true_routes_to_escalation() -> None:
+    graph = FakeGraph(
+        chunks=[
+            {"type": "updates", "data": {"guardrail": {"is_blocked": False}}},
+            {"type": "updates", "data": {"triage": {"intent": "technical_issue"}}},
+            {
+                "type": "updates",
+                "data": {"technical": {"resolution": "Needs account access", "requires_human_approval": True}},
+            },
+            {"type": "updates", "data": {"escalation": {"requires_human_approval": True}}},
+        ]
+    )
+    ticket = TicketRegistry().create()
+
+    events = list(
+        iter_message_events(
+            graph,
+            ticket,
+            "Checkout fails",
+            lambda state: build_snapshot(ticket, state),
+        )
+    )
+
+    technical = [
+        event for event in events
+        if event.name == "node" and event.data["node"] == "technical" and event.data["status"] == "complete"
+    ]
+    assert technical and technical[0].data["nextNode"] == "escalation"
+
+
 @pytest.mark.asyncio
 async def test_async_bridge_yields_every_produced_chunk() -> None:
     def producer(stop_event: threading.Event):

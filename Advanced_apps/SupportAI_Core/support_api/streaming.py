@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from .registry import TicketRecord
 from .serialization import StateSnapshotLike, TicketSnapshot
+from .technical_contract import route_after_technical
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,9 @@ def _next_node(node_name: str, node_state: dict[str, Any]) -> str | None:
         if intent == "off_topic":
             return "off_topic"
         return "inquiry"
-    if node_name in {"technical", "inquiry", "off_topic", "human_review"}:
+    if node_name == "technical":
+        return route_after_technical(node_state)
+    if node_name in {"inquiry", "off_topic", "human_review"}:
         return "respond"
     if node_name == "escalation":
         return "human_review"
