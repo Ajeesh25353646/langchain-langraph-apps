@@ -251,4 +251,120 @@ describe("useTicketController", () => {
 
     expect(signal?.aborted).toBe(true);
   });
+
+  it("retries ticket creation after an initial creation failure", async () => {
+    vi.mocked(api.createTicket)
+      .mockRejectedValueOnce(new Error("Network failed"))
+      .mockResolvedValue(makeSnapshot());
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: null, autoCreate: true }),
+      { wrapper: StrictWrapper },
+    );
+
+    await waitFor(() => expect(result.current.error).toBe("Network failed"));
+    expect(result.current.canRetry).toBe(true);
+
+    await act(() => result.current.retry());
+
+    expect(api.createTicket).toHaveBeenCalledTimes(2);
+    expect(result.current.ticketId).toBe(TEST_TICKET_ID);
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("does not restore a prompt already present in an authoritative snapshot", async () => {
+    const finalMessages = [
+      { id: "user-1", role: "user" as const, content: "Checkout fails" },
+      { id: "ai-1", role: "assistant" as const, content: "I can help with that." },
+    ];
+    const finalSnapshot = makeSnapshot({ messages: finalMessages });
+    vi.mocked(api.getTicket)
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockResolvedValue(finalSnapshot);
+    vi.mocked(api.sendMessage).mockImplementation((_id, _message, callback) => {
+      callback({ name: "snapshot", data: { snapshot: finalSnapshot } });
+      return Promise.reject(
+        new api.ApiClientError(500, "truncated_event", "The support stream ended unexpectedly."),
+      );
+    });
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => result.current.setDraft("Checkout fails"));
+    await act(() => result.current.sendMessage());
+
+    expect(result.current.draft).toBe("");
+    expect(result.current.messages).toEqual(finalMessages);
+    expect(api.getTicket).toHaveBeenCalledTimes(2);
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("reloads after a lost feedback response and does not offer duplicate retry", async () => {
+    vi.mocked(api.getTicket)
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockResolvedValue(
+        makeSnapshot({ ticket: { feedbackSubmitted: true } }),
+      );
+    vi.mocked(api.submitFeedback).mockRejectedValue(new TypeError("Failed to fetch"));
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(() => result.current.submitFeedback("thumbs_up"));
+
+    expect(api.getTicket).toHaveBeenCalledTimes(2);
+    expect(result.current.snapshot?.ticket.feedbackSubmitted).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("retries a non-committed lifecycle action after reloading", async () => {
+    vi.mocked(api.saveNotes)
+      .mockRejectedValueOnce(new TypeError("Failed to fetch"))
+      .mockResolvedValue(
+        makeSnapshot({ orchestration: { supervisorNotes: "Check receipt" } }),
+      );
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.saveNotes("Check receipt")).rejects.toThrow("Failed to fetch");
+    });
+    expect(result.current.canRetry).toBe(true);
+
+    await act(() => result.current.retry());
+
+    expect(api.saveNotes).toHaveBeenCalledTimes(2);
+    expect(result.current.snapshot?.orchestration.supervisorNotes).toBe("Check receipt");
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("does not start a second lifecycle action while one is pending", async () => {
+    const pendingNotes = deferred<ReturnType<typeof makeSnapshot>>();
+    vi.mocked(api.saveNotes).mockReturnValue(pendingNotes.promise);
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    act(() => void result.current.saveNotes("First notes"));
+    expect(result.current.actionPending).toBe(true);
+    act(() => void result.current.saveNotes("Second notes"));
+    expect(api.saveNotes).toHaveBeenCalledTimes(1);
+    expect(api.saveNotes).toHaveBeenCalledWith(TEST_TICKET_ID, "First notes");
+
+    await act(async () => {
+      pendingNotes.resolve(
+        makeSnapshot({ orchestration: { supervisorNotes: "First notes" } }),
+      );
+      await pendingNotes.promise;
+    });
+
+    expect(result.current.snapshot?.orchestration.supervisorNotes).toBe("First notes");
+    expect(result.current.actionPending).toBe(false);
+  });
 });
