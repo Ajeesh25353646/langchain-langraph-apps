@@ -128,6 +128,22 @@ for (const viewport of viewports) {
   });
 }
 
+test("customer composer is disabled while human review is pending", async ({ page }) => {
+  const errors = watchConsole(page);
+  await mockSupportApi(page, {
+    snapshot: makeSnapshot({
+      messages: makeMessages(2),
+      ticket: { status: "review" },
+      orchestration: { awaitingReview: true, next: ["human_review"] },
+    }),
+  });
+  await page.goto(`/?ticket=${ticketId}`);
+
+  await expect(page.getByRole("textbox", { name: "Add more detail" })).toBeDisabled();
+  await expect(page.getByRole("button", { name: "Send", exact: true })).toBeDisabled();
+  expect(errors).toEqual([]);
+});
+
 test("a failed run restores the customer draft", async ({ page }) => {
   const errors = watchConsole(page);
   await mockSupportApi(page, { failStream: true });

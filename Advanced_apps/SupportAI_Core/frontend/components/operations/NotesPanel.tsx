@@ -6,9 +6,10 @@ import { useState, type FormEvent } from "react";
 interface NotesPanelProps {
   initialNotes: string | null;
   onSave: (notes: string) => Promise<void>;
+  disabled?: boolean;
 }
 
-export function NotesPanel({ initialNotes, onSave }: NotesPanelProps) {
+export function NotesPanel({ initialNotes, onSave, disabled = false }: NotesPanelProps) {
   const [notes, setNotes] = useState(initialNotes ?? "");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
@@ -42,8 +43,9 @@ export function NotesPanel({ initialNotes, onSave }: NotesPanelProps) {
             setSaved(false);
           }}
           placeholder="Add internal context or evaluate the AI’s handling"
+          disabled={busy || disabled}
         />
-        <button className="secondary-action" type="submit" disabled={busy}>
+        <button className="secondary-action" type="submit" disabled={busy || disabled}>
           Save notes
         </button>
         {saved && <p className="save-confirmation" role="status">Notes saved.</p>}

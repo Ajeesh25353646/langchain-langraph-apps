@@ -136,6 +136,28 @@ describe("OperationsDashboard", () => {
     expect(screen.queryByText("Your decision is needed")).not.toBeInTheDocument();
   });
 
+  it("disables notes and review controls while another action is pending", () => {
+    const current = controller({
+      actionPending: true,
+      snapshot: makeSnapshot({
+        messages: makeMessages(2),
+        orchestration: {
+          awaitingReview: true,
+          next: ["human_review"],
+          escalationNotes: "Refund exceeds the autonomous limit.",
+        },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<OperationsDashboard />);
+
+    expect(screen.getByRole("textbox", { name: "Supervisor notes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save notes" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Decision note" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve refund" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
+  });
+
   it("shows a safe review failure without hiding the form", async () => {
     const user = userEvent.setup();
     const current = controller({
