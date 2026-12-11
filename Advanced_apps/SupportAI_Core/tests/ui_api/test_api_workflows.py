@@ -8,7 +8,7 @@ from langgraph.types import Command
 
 from support_api.app import create_app
 from support_api.registry import TicketRegistry
-from tests.ui_api.fakes import FakeGraph, make_state
+from tests.ui_api.fakes import BlockingFakeGraph, FakeGraph, make_state
 
 
 class RecordingLogger:
@@ -248,3 +248,88 @@ def test_concurrent_review_resumes_once_and_returns_one_conflict() -> None:
 
     assert statuses == [200, 409]
     assert len(graph.invoke_calls) == 1
+
+
+def test_message_after_resolution_is_safe_conflict() -> None:
+    graph = FakeGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+    assert client.post(f"/api/tickets/{ticket_id}/resolve").status_code == 200
+
+    response = client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "Hello"})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ticket_resolved"
+    assert graph.stream_calls == []
+
+
+def test_message_during_pending_review_is_safe_conflict() -> None:
+    graph = FakeGraph(state=make_state(next_nodes=("human_review",)))
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    response = client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "Hello"})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "review_pending"
+    assert graph.stream_calls == []
+
+
+def test_second_message_while_run_active_is_safe_conflict() -> None:
+    graph = BlockingFakeGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        first = pool.submit(
+            lambda: client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "First"})
+        )
+        assert graph.entered.wait(1)
+        second = client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "Second"})
+        graph.release.set()
+        first_status = first.result(timeout=5).status_code
+
+    assert first_status == 200
+    assert second.status_code == 409
+    assert second.json()["error"]["code"] == "ticket_run_in_progress"
+    assert len(graph.stream_calls) == 1
+
+
+def test_resolve_waits_for_active_message_run() -> None:
+    graph = BlockingFakeGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        message = pool.submit(
+            lambda: client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "First"})
+        )
+        assert graph.entered.wait(1)
+        resolve = pool.submit(lambda: client.post(f"/api/tickets/{ticket_id}/resolve"))
+        time.sleep(0.05)
+        assert not resolve.done()
+        graph.release.set()
+        assert message.result(timeout=5).status_code == 200
+        assert resolve.result(timeout=5).status_code == 200
+
+
+def test_notes_wait_for_active_message_run() -> None:
+    graph = BlockingFakeGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        message = pool.submit(
+            lambda: client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "First"})
+        )
+        assert graph.entered.wait(1)
+        notes = pool.submit(
+            lambda: client.post(
+                f"/api/tickets/{ticket_id}/supervisor-notes", json={"notes": "Check receipt"}
+            )
+        )
+        time.sleep(0.05)
+        assert not notes.done()
+        graph.release.set()
+        assert message.result(timeout=5).status_code == 200
+        assert notes.result(timeout=5).status_code == 200

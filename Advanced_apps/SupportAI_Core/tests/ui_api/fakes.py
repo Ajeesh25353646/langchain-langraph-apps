@@ -1,5 +1,6 @@
 """Small graph-state fakes shared by the transport tests."""
 
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -84,3 +85,20 @@ class FakeGraph:
         self.state.values["supervisor_notes"] = command.resume["comment"]
         self.state.next = ()
         return self.state.values
+
+
+class BlockingFakeGraph(FakeGraph):
+    """Fake graph whose stream blocks until the test releases it."""
+
+    def __init__(self, chunks: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(chunks=chunks)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def stream(self, *args: Any, **kwargs: Any):
+        self.stream_calls.append((args, kwargs))
+        if self.stream_error is not None:
+            raise self.stream_error
+        self.entered.set()
+        self.release.wait(10)
+        yield from self.chunks

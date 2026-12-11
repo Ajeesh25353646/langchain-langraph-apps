@@ -214,7 +214,10 @@ def iter_message_events(
         )
 
 
-async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
+async def async_sse_bytes(
+    producer: ByteProducer,
+    on_done: Callable[[], None] | None = None,
+) -> AsyncIterator[bytes]:
     """Bridge one blocking producer through a bounded queue and async iterator."""
 
     loop = asyncio.get_running_loop()
@@ -252,7 +255,22 @@ async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
             if not stop_event.is_set():
                 put(done)
 
-    worker = asyncio.create_task(asyncio.to_thread(work))
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    worker = executor.submit(work)
+    notified = False
+
+    def notify_done(_future: concurrent.futures.Future) -> None:
+        nonlocal notified
+        if notified:
+            return
+        notified = True
+        try:
+            if on_done is not None:
+                on_done()
+        finally:
+            executor.shutdown(wait=False)
+
+    worker.add_done_callback(notify_done)
     try:
         while True:
             item = await queue.get()
@@ -267,7 +285,8 @@ async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
         if worker.done():
             try:
                 worker.result()
-            except (asyncio.CancelledError, RuntimeError):
+            except Exception:
                 pass
+            notify_done(worker)
         else:
             worker.cancel()

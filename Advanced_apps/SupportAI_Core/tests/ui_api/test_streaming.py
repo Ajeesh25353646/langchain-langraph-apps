@@ -254,3 +254,30 @@ async def test_closing_the_bridge_signals_producer_and_stops_consumption() -> No
 
     assert await asyncio.to_thread(producer_stopped.wait, 1)
     assert producer_stopped.is_set()
+
+
+@pytest.mark.asyncio
+async def test_async_bridge_on_done_waits_for_blocked_producer() -> None:
+    producer_started = threading.Event()
+    release_producer = threading.Event()
+    done_calls: list[bool] = []
+
+    def producer(stop_event: threading.Event):
+        yield b"first"
+        producer_started.set()
+        release_producer.wait(5)
+        yield b"second"
+
+    stream = async_sse_bytes(producer, on_done=lambda: done_calls.append(True))
+    assert await asyncio.wait_for(anext(stream), timeout=1) == b"first"
+    assert await asyncio.to_thread(producer_started.wait, 1)
+
+    await asyncio.wait_for(stream.aclose(), timeout=1)
+    assert done_calls == []
+
+    release_producer.set()
+    for _ in range(100):
+        if done_calls:
+            break
+        await asyncio.sleep(0.01)
+    assert done_calls == [True]
