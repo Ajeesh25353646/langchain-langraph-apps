@@ -19,6 +19,7 @@ from langchain_classic.retrievers.contextual_compression import ContextualCompre
 from langchain_community.document_compressors import FlashrankRerank
 FlashrankRerank.model_rebuild()
 from langgraph.types import interrupt
+from support_api.money import auto_refund_result, format_inr
 from support_api.technical_contract import invoke_technical_agent, route_after_technical, transfer_reason_from_response
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
@@ -303,7 +304,7 @@ def setup_retriever():
         raise ValueError("PINECONE_API_KEY is not set. Please add it to your .env file.")
 
     pc = Pinecone(api_key=api_key)
-    index_name = "support-kb-bge-base-768"
+    index_name = "support-kb-bge-base-768-v2"
     log_timing("RETRIEVER Pinecone connection", _pinecone_start)
     
     # Check if index exists (sentinel file cache to skip API call on restarts)
@@ -798,7 +799,7 @@ def escalation_agent_node(state: SupportState) -> dict:
     
     # If amount is not mentioned (0) or > 1000, it requires human review
     if intent == "refund" and (refund_amount > 1000 or refund_amount == 0):
-        amount_str = "Not mentioned" if refund_amount == 0 else f"₹{refund_amount}"
+        amount_str = "Not mentioned" if refund_amount == 0 else format_inr(refund_amount)
         return {
             "requires_human_approval": True,
             "escalation_notes": f"Refund request (Amount: {amount_str}). Requires manual authorization.",
@@ -816,18 +817,7 @@ def escalation_agent_node(state: SupportState) -> dict:
             "messages": [AIMessage(content=transfer_message)]
         }
 
-    amount_str = f"₹{refund_amount}" if refund_amount else "your refund"
-    return {
-        "requires_human_approval": False,
-        "is_approved": True,
-        "escalation_notes": f"Auto-processed (Amount: ₹{refund_amount}).",
-        "resolution": (
-            f"{amount_str} has been processed successfully. "
-            f"It should reflect in your account within 24-48 hours "
-            f"(2-4 business days). You will receive a confirmation email shortly."
-        ),
-        "messages": [AIMessage(content=f"{amount_str} has been processed successfully. It should reflect in your account within 24-48 hours. You will receive a confirmation email shortly.")]
-    }
+    return auto_refund_result(refund_amount)
 
 def human_approval_node(state: SupportState):
     """Interrupt execution for human review."""
