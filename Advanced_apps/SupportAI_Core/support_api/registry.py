@@ -22,6 +22,7 @@ class TicketRecord:
     resolved: bool = False
     rating: Rating | None = None
     feedback_comment: str | None = None
+    supervisor_notes: str | None = None
 
 
 class TicketRegistry:
@@ -86,6 +87,19 @@ class TicketRegistry:
             resolved = replace(ticket, resolved=True)
             self._tickets[ticket_id] = resolved
         return resolved
+
+    def save_supervisor_notes(self, ticket_id: str, notes: str) -> TicketRecord:
+        """Store supervisor notes as presentation metadata.
+
+        Deliberately avoids ``graph.update_state``: updating an interrupted
+        LangGraph thread can clear its pending tasks and destroy a pending
+        human review.
+        """
+        with self._lock:
+            ticket = self.require(ticket_id)
+            updated = replace(ticket, supervisor_notes=notes)
+            self._tickets[ticket_id] = updated
+        return updated
 
     def submit_feedback(
         self,

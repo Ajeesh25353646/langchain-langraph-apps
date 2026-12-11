@@ -118,8 +118,11 @@ def create_app(
 
     @app.get("/api/tickets/{ticket_id}/raw-state")
     def get_raw_state(ticket_id: str) -> dict[str, Any]:
-        tickets.require(ticket_id)
-        return build_raw_state(graph.get_state(config_for(ticket_id)))
+        ticket = tickets.require(ticket_id)
+        return build_raw_state(
+            graph.get_state(config_for(ticket_id)),
+            supervisor_notes=ticket.supervisor_notes,
+        )
 
     @app.post("/api/tickets/{ticket_id}/messages")
     async def send_message(ticket_id: str, payload: MessagePayload) -> StreamingResponse:
@@ -224,11 +227,7 @@ def create_app(
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
     def save_notes(ticket_id: str, payload: NotesPayload) -> dict[str, Any]:
         with tickets.execution_lock(ticket_id):
-            ticket = tickets.require(ticket_id)
-            graph.update_state(
-                config_for(ticket_id),
-                {"supervisor_notes": payload.notes},
-            )
+            ticket = tickets.save_supervisor_notes(ticket_id, payload.notes)
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/review")

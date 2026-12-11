@@ -100,11 +100,10 @@ def test_escalation_and_notes_use_the_existing_state_updates() -> None:
     assert update_values["resolution"] == transfer
     assert [message.content for message in update_values["messages"]] == [transfer]
     assert graph.invoke_calls == [(None, expected_config)]
-    assert graph.update_calls[1] == (
-        expected_config,
-        {"supervisor_notes": "Check the payment receipt"},
-        None,
-    )
+    # Notes are presentation metadata: saving them must not call
+    # graph.update_state, which can clear a pending human_review interrupt
+    # on a real LangGraph thread.
+    assert len(graph.update_calls) == 1
     assert notes.json()["orchestration"]["supervisorNotes"] == "Check the payment receipt"
 
 
@@ -183,6 +182,77 @@ def test_escalation_after_resolution_is_safe_conflict() -> None:
     assert response.json()["error"]["code"] == "ticket_resolved"
     assert graph.update_calls == []
     assert graph.invoke_calls == []
+
+
+def test_saving_notes_preserves_pending_review_on_real_graph() -> None:
+    """Real-LangGraph seam: notes must not clear a pending interrupt."""
+    from typing import Annotated, TypedDict
+
+    from langchain_core.messages import AIMessage, HumanMessage
+    from langgraph.checkpoint.memory import MemorySaver
+    from langgraph.graph import END, START, StateGraph
+    from langgraph.graph.message import add_messages
+    from langgraph.types import interrupt
+
+    class MiniState(TypedDict, total=False):
+        messages: Annotated[list, add_messages]
+        requires_human_approval: bool
+        escalation_notes: str
+        supervisor_notes: str
+        resolution: str
+        is_approved: bool
+
+    def escalation(_state: MiniState) -> dict:
+        return {}
+
+    def human_review(state: MiniState) -> dict:
+        if state.get("requires_human_approval"):
+            result = interrupt({"type": "human_approval"})
+            return {
+                "requires_human_approval": False,
+                "is_approved": bool(result.get("approved")),
+            }
+        return {}
+
+    def respond(state: MiniState) -> dict:
+        return {"messages": [AIMessage(content=state.get("resolution") or "done")]}
+
+    workflow = StateGraph(MiniState)
+    workflow.add_node("escalation", escalation)
+    workflow.add_node("human_review", human_review)
+    workflow.add_node("respond", respond)
+    workflow.add_edge(START, "escalation")
+    workflow.add_edge("escalation", "human_review")
+    workflow.add_edge("human_review", "respond")
+    workflow.add_edge("respond", END)
+    graph = workflow.compile(checkpointer=MemorySaver())
+
+    registry = TicketRegistry()
+    client = TestClient(create_app(graph, RecordingLogger(), registry=registry))
+    ticket_id = create_ticket(client)
+    graph.invoke(
+        {"messages": [HumanMessage(content="Please connect me to a human")]},
+        {"configurable": {"thread_id": ticket_id}},
+    )
+
+    escalated = client.post(f"/api/tickets/{ticket_id}/escalate")
+    assert escalated.status_code == 200
+    assert escalated.json()["orchestration"]["awaitingReview"] is True
+
+    notes = client.post(
+        f"/api/tickets/{ticket_id}/supervisor-notes",
+        json={"notes": "Customer is frustrated, priority pickup"},
+    )
+    assert notes.status_code == 200
+    assert notes.json()["orchestration"]["supervisorNotes"] == "Customer is frustrated, priority pickup"
+    assert notes.json()["orchestration"]["awaitingReview"] is True
+
+    reviewed = client.post(
+        f"/api/tickets/{ticket_id}/review",
+        json={"approved": True, "comment": "Taking over"},
+    )
+    assert reviewed.status_code == 200
+    assert reviewed.json()["orchestration"]["awaitingReview"] is False
 
 
 def test_raw_state_is_allowlisted_and_redacted() -> None:
