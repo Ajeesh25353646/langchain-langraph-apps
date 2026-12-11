@@ -6,7 +6,6 @@ import { useEffect } from "react";
 
 import { AppHeader } from "@/components/brand/AppHeader";
 import { AgentRoute } from "@/components/orchestration/AgentRoute";
-import { TicketIntelligence } from "@/components/orchestration/TicketIntelligence";
 import { useTicketController } from "@/hooks/useTicketController";
 
 import { Composer } from "./Composer";
@@ -71,9 +70,6 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
   const awaitingReview = snapshot?.orchestration.awaitingReview ?? false;
   const showWelcome = messages.length === 0 && !run.draftAnswer && !isResolved;
   const displayError = error ?? run.error;
-  const hasIntelligence = snapshot
-    ? Object.values(snapshot.intelligence).some((value) => value !== null)
-    : false;
 
   useEffect(() => {
     if (!ticketId || !awaitingReview) {
@@ -147,9 +143,6 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                     <span className="live-badge"><span className="status-dot" />Specialist working</span>
                   )}
                 </div>
-                {snapshot && hasIntelligence && (
-                  <TicketIntelligence intelligence={snapshot.intelligence} />
-                )}
                 <MessageList
                   messages={messages}
                   streamingText={run.draftAnswer}

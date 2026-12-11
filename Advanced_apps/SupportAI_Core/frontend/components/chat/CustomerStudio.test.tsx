@@ -85,6 +85,29 @@ describe("CustomerStudio", () => {
     expect(current.escalate).toHaveBeenCalledOnce();
   });
 
+  it("keeps triage intelligence out of the customer conversation", () => {
+    const current = controller({
+      messages: makeMessages(2),
+      snapshot: makeSnapshot({
+        messages: makeMessages(2),
+        intelligence: {
+          intent: "refund",
+          priority: "high",
+          sentiment: "frustrated",
+          refundAmount: 1250,
+          issueDescription: "Refund request",
+        },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.queryByText("Intent")).not.toBeInTheDocument();
+    expect(screen.queryByText("Priority")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sentiment")).not.toBeInTheDocument();
+    expect(screen.queryByText("Refund value")).not.toBeInTheDocument();
+  });
+
   it("does not offer resolution or escalation while human review is pending", () => {
     const current = controller({
       messages: makeMessages(8),
