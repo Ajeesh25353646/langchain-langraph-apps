@@ -261,12 +261,14 @@ async def async_sse_bytes(
     executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     worker = executor.submit(work)
     notified = False
+    notify_lock = threading.Lock()
 
     def notify_done(_future: concurrent.futures.Future) -> None:
         nonlocal notified
-        if notified:
-            return
-        notified = True
+        with notify_lock:
+            if notified:
+                return
+            notified = True
         try:
             if on_done is not None:
                 on_done()

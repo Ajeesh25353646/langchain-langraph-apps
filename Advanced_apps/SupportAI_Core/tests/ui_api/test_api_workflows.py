@@ -286,6 +286,28 @@ def test_message_after_resolution_is_safe_conflict() -> None:
     assert graph.stream_calls == []
 
 
+def test_message_after_resolution_race_is_safe_conflict() -> None:
+    class RacingRegistry(TicketRegistry):
+        def try_acquire_execution(self, ticket_id: str) -> bool:
+            acquired = super().try_acquire_execution(ticket_id)
+            if acquired:
+                # Simulates a resolve landing between the handler's first
+                # require() and execution admission.
+                self.resolve(ticket_id)
+            return acquired
+
+    graph = FakeGraph()
+    registry = RacingRegistry()
+    client = TestClient(create_app(graph, RecordingLogger(), registry=registry))
+    ticket_id = create_ticket(client)
+
+    response = client.post(f"/api/tickets/{ticket_id}/messages", json={"message": "Hello"})
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ticket_resolved"
+    assert graph.stream_calls == []
+
+
 def test_message_during_pending_review_is_safe_conflict() -> None:
     graph = FakeGraph(state=make_state(next_nodes=("human_review",)))
     client, _, _ = make_workflow_client(graph)

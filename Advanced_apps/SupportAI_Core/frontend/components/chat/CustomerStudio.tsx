@@ -163,7 +163,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                 <button
                   className="secondary-action"
                   type="button"
-                  disabled={actionPending}
+                  disabled={actionPending || run.status === "running"}
                   onClick={() => void resolve().catch(() => undefined)}
                 >
                   Mark as resolved
@@ -172,7 +172,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                   <button
                     className="secondary-action"
                     type="button"
-                    disabled={actionPending}
+                    disabled={actionPending || run.status === "running"}
                     onClick={() => void escalate().catch(() => undefined)}
                   >
                     Talk to a human representative

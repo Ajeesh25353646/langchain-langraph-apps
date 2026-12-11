@@ -130,6 +130,7 @@ def create_app(
                 "Another run is already in progress for this ticket.",
             )
         try:
+            ticket = tickets.require(ticket_id)
             if ticket.resolved:
                 raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
             if review_pending(ticket_id):

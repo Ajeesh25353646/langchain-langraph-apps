@@ -30,13 +30,13 @@ class TicketRegistry:
     def __init__(self) -> None:
         self._tickets: dict[str, TicketRecord] = {}
         self._lifecycle_locks: dict[str, threading.RLock] = {}
-        self._execution_locks: dict[str, threading.Semaphore] = {}
+        self._execution_locks: dict[str, threading.BoundedSemaphore] = {}
         self._lock = threading.Lock()
 
-    def _execution_semaphore(self, ticket_id: str) -> threading.Semaphore:
+    def _execution_semaphore(self, ticket_id: str) -> threading.BoundedSemaphore:
         self.require(ticket_id)
         with self._lock:
-            return self._execution_locks.setdefault(ticket_id, threading.Semaphore(1))
+            return self._execution_locks.setdefault(ticket_id, threading.BoundedSemaphore(1))
 
     @contextmanager
     def execution_lock(self, ticket_id: str) -> Iterator[None]:

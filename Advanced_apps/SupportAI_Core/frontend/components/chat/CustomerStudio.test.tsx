@@ -170,6 +170,18 @@ describe("CustomerStudio", () => {
     expect(current.sendMessage).not.toHaveBeenCalled();
   });
 
+  it("disables resolution and escalation while a run is active", () => {
+    const current = controller({
+      messages: makeMessages(8),
+      run: { ...createInitialRunState(), status: "running" as const },
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.getByRole("button", { name: "Mark as resolved" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Talk to a human representative" })).toBeDisabled();
+  });
+
   it("disables the composer while human review is pending", () => {
     const current = controller({
       messages: makeMessages(8),

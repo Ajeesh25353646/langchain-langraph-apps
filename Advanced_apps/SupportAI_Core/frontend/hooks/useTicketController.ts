@@ -38,7 +38,11 @@ interface PerformOptions {
 type FailedAction =
   | { kind: "create" }
   | { kind: "send"; text: string }
-  | { kind: "perform"; action: (id: string) => Promise<TicketSnapshot> };
+  | {
+      kind: "perform";
+      action: (id: string) => Promise<TicketSnapshot>;
+      committed?: (snapshot: TicketSnapshot) => boolean;
+    };
 
 function errorMessage(error: unknown): string {
   if (error instanceof ApiClientError || error instanceof StreamProtocolError) {
@@ -80,10 +84,13 @@ export function useTicketController({
   const creationRef = useRef<Promise<string> | null>(null);
   const abortRef = useRef<AbortController | null>(null);
   const snapshotRef = useRef<TicketSnapshot | null>(null);
+  const snapshotSeqRef = useRef(0);
+  const reloadInFlightRef = useRef<Promise<void> | null>(null);
   const actionSequenceRef = useRef(0);
   const actionInFlightRef = useRef(false);
 
   const applySnapshot = useCallback((next: TicketSnapshot) => {
+    snapshotSeqRef.current += 1;
     snapshotRef.current = next;
     setSnapshot(next);
     setMessages(next.messages);
@@ -142,31 +149,48 @@ export function useTicketController({
   }, [applySnapshot]);
 
   const reload = useCallback(
-    async (options?: ReloadOptions): Promise<void> => {
-      const id = ticketIdRef.current;
-      if (!id) {
-        return;
+    (options?: ReloadOptions): Promise<void> => {
+      if (reloadInFlightRef.current) {
+        return reloadInFlightRef.current;
       }
-      const generation = generationRef.current;
-      // Loading starts true for initial loads; manual reloads keep current
-      // content visible instead of flashing the full-page loader.
-      try {
-        const next = await getTicket(id);
-        if (generationRef.current === generation && ticketIdRef.current === id) {
-          if (next.ticket.id !== id) {
-            throw invalidSnapshotError();
+      const promise = (async (): Promise<void> => {
+        const id = ticketIdRef.current;
+        if (!id) {
+          return;
+        }
+        const generation = generationRef.current;
+        const seqAtStart = snapshotSeqRef.current;
+        // Loading starts true for initial loads; manual reloads keep current
+        // content visible instead of flashing the full-page loader.
+        try {
+          const next = await getTicket(id);
+          if (
+            generationRef.current === generation &&
+            ticketIdRef.current === id &&
+            snapshotSeqRef.current === seqAtStart
+          ) {
+            if (next.ticket.id !== id) {
+              throw invalidSnapshotError();
+            }
+            applySnapshot(next);
           }
-          applySnapshot(next);
+        } catch (reason) {
+          if (!options?.silent && generationRef.current === generation) {
+            setError(errorMessage(reason));
+          }
+        } finally {
+          if (!options?.silent && generationRef.current === generation) {
+            setLoading(false);
+          }
         }
-      } catch (reason) {
-        if (!options?.silent && generationRef.current === generation) {
-          setError(errorMessage(reason));
+      })();
+      reloadInFlightRef.current = promise;
+      void promise.finally(() => {
+        if (reloadInFlightRef.current === promise) {
+          reloadInFlightRef.current = null;
         }
-      } finally {
-        if (!options?.silent && generationRef.current === generation) {
-          setLoading(false);
-        }
-      }
+      });
+      return promise;
     },
     [applySnapshot],
   );
@@ -331,7 +355,7 @@ export function useTicketController({
           return;
         }
         setError(errorMessage(reason));
-        setFailedAction({ kind: "perform", action });
+        setFailedAction({ kind: "perform", action, committed: options?.committed });
         throw reason;
       } finally {
         if (sequence === actionSequenceRef.current) {
@@ -387,7 +411,7 @@ export function useTicketController({
     } else if (failed.kind === "send") {
       await sendMessage(failed.text);
     } else {
-      await perform(failed.action);
+      await perform(failed.action, { committed: failed.committed });
     }
   }, [create, failedAction, perform, sendMessage]);
 

@@ -343,6 +343,83 @@ describe("useTicketController", () => {
     expect(result.current.canRetry).toBe(false);
   });
 
+  it("does not offer duplicate retry when a retried action commits but its response is lost", async () => {
+    vi.mocked(api.getTicket)
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockResolvedValue(makeSnapshot({ ticket: { feedbackSubmitted: true } }));
+    vi.mocked(api.submitFeedback).mockRejectedValue(new TypeError("Failed to fetch"));
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    await act(async () => {
+      await expect(result.current.submitFeedback("thumbs_up")).rejects.toThrow("Failed to fetch");
+    });
+    expect(result.current.canRetry).toBe(true);
+
+    await act(() => result.current.retry());
+
+    expect(api.submitFeedback).toHaveBeenCalledTimes(2);
+    expect(result.current.snapshot?.ticket.feedbackSubmitted).toBe(true);
+    expect(result.current.error).toBeNull();
+    expect(result.current.canRetry).toBe(false);
+  });
+
+  it("does not let a slow reload overwrite a newer snapshot", async () => {
+    const pendingGet = deferred<ReturnType<typeof makeSnapshot>>();
+    vi.mocked(api.getTicket)
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockReturnValueOnce(pendingGet.promise);
+    vi.mocked(api.resolveTicket).mockResolvedValue(
+      makeSnapshot({ ticket: { isResolved: true, status: "resolved" } }),
+    );
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let reloadPromise!: Promise<void>;
+    act(() => {
+      reloadPromise = result.current.reload();
+    });
+    await act(() => result.current.resolve());
+    expect(result.current.snapshot?.ticket.isResolved).toBe(true);
+
+    await act(async () => {
+      pendingGet.resolve(makeSnapshot());
+      await reloadPromise;
+    });
+
+    expect(result.current.snapshot?.ticket.isResolved).toBe(true);
+  });
+
+  it("deduplicates overlapping reloads", async () => {
+    const pendingGet = deferred<ReturnType<typeof makeSnapshot>>();
+    vi.mocked(api.getTicket)
+      .mockResolvedValueOnce(makeSnapshot())
+      .mockReturnValueOnce(pendingGet.promise);
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    let first!: Promise<void>;
+    let second!: Promise<void>;
+    act(() => {
+      first = result.current.reload();
+      second = result.current.reload();
+    });
+    expect(api.getTicket).toHaveBeenCalledTimes(2);
+
+    await act(async () => {
+      pendingGet.resolve(makeSnapshot());
+      await Promise.all([first, second]);
+    });
+    expect(api.getTicket).toHaveBeenCalledTimes(2);
+  });
+
   it("does not start a second lifecycle action while one is pending", async () => {
     const pendingNotes = deferred<ReturnType<typeof makeSnapshot>>();
     vi.mocked(api.saveNotes).mockReturnValue(pendingNotes.promise);
