@@ -22,6 +22,7 @@ class TicketRecord:
     resolved: bool = False
     rating: Rating | None = None
     feedback_comment: str | None = None
+    supervisor_notes: str | None = None
 
 
 class TicketRegistry:
@@ -30,7 +31,29 @@ class TicketRegistry:
     def __init__(self) -> None:
         self._tickets: dict[str, TicketRecord] = {}
         self._lifecycle_locks: dict[str, threading.RLock] = {}
+        self._execution_locks: dict[str, threading.BoundedSemaphore] = {}
         self._lock = threading.Lock()
+
+    def _execution_semaphore(self, ticket_id: str) -> threading.BoundedSemaphore:
+        self.require(ticket_id)
+        with self._lock:
+            return self._execution_locks.setdefault(ticket_id, threading.BoundedSemaphore(1))
+
+    @contextmanager
+    def execution_lock(self, ticket_id: str) -> Iterator[None]:
+        """Serialize graph execution and mutations for one ticket."""
+        semaphore = self._execution_semaphore(ticket_id)
+        semaphore.acquire()
+        try:
+            yield
+        finally:
+            semaphore.release()
+
+    def try_acquire_execution(self, ticket_id: str) -> bool:
+        return self._execution_semaphore(ticket_id).acquire(blocking=False)
+
+    def release_execution(self, ticket_id: str) -> None:
+        self._execution_semaphore(ticket_id).release()
 
     @contextmanager
     def lifecycle_lock(self, ticket_id: str) -> Iterator[None]:
@@ -64,6 +87,19 @@ class TicketRegistry:
             resolved = replace(ticket, resolved=True)
             self._tickets[ticket_id] = resolved
         return resolved
+
+    def save_supervisor_notes(self, ticket_id: str, notes: str) -> TicketRecord:
+        """Store supervisor notes as presentation metadata.
+
+        Deliberately avoids ``graph.update_state``: updating an interrupted
+        LangGraph thread can clear its pending tasks and destroy a pending
+        human review.
+        """
+        with self._lock:
+            ticket = self.require(ticket_id)
+            updated = replace(ticket, supervisor_notes=notes)
+            self._tickets[ticket_id] = updated
+        return updated
 
     def submit_feedback(
         self,

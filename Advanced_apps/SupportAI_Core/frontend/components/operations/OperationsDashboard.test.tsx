@@ -43,6 +43,9 @@ function controller(
     run: createInitialRunState(),
     error: null,
     loading: false,
+    actionPending: false,
+    canRetry: false,
+    retry: vi.fn().mockResolvedValue(undefined),
     create: vi.fn(),
     reload: vi.fn(),
     sendMessage: vi.fn(),
@@ -131,6 +134,28 @@ describe("OperationsDashboard", () => {
     vi.mocked(useTicketController).mockReturnValue(controller());
     rerender(<OperationsDashboard />);
     expect(screen.queryByText("Your decision is needed")).not.toBeInTheDocument();
+  });
+
+  it("disables notes and review controls while another action is pending", () => {
+    const current = controller({
+      actionPending: true,
+      snapshot: makeSnapshot({
+        messages: makeMessages(2),
+        orchestration: {
+          awaitingReview: true,
+          next: ["human_review"],
+          escalationNotes: "Refund exceeds the autonomous limit.",
+        },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<OperationsDashboard />);
+
+    expect(screen.getByRole("textbox", { name: "Supervisor notes" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Save notes" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Decision note" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Approve refund" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Reject" })).toBeDisabled();
   });
 
   it("shows a safe review failure without hiding the form", async () => {

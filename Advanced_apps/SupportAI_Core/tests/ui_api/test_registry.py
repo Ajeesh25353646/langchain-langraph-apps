@@ -53,3 +53,13 @@ def test_negative_feedback_stores_comment_and_rejects_duplicates() -> None:
         registry.submit_feedback(ticket.id, "thumbs_up", None)
     assert error.value.status_code == 409
     assert error.value.code == "feedback_already_submitted"
+
+
+def test_execution_semaphore_is_bounded() -> None:
+    registry = TicketRegistry()
+    ticket = registry.create()
+
+    assert registry.try_acquire_execution(ticket.id) is True
+    registry.release_execution(ticket.id)
+    with pytest.raises(ValueError):
+        registry.release_execution(ticket.id)

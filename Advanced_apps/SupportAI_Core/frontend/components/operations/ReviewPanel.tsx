@@ -6,9 +6,10 @@ import { useState } from "react";
 interface ReviewPanelProps {
   reason: string | null;
   onReview: (approved: boolean, comment: string) => Promise<void>;
+  disabled?: boolean;
 }
 
-export function ReviewPanel({ reason, onReview }: ReviewPanelProps) {
+export function ReviewPanel({ reason, onReview, disabled = false }: ReviewPanelProps) {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,12 +43,13 @@ export function ReviewPanel({ reason, onReview }: ReviewPanelProps) {
         value={comment}
         onChange={(event) => setComment(event.target.value)}
         placeholder="Verified against the original payment."
+        disabled={busy || disabled}
       />
       <div className="approval-actions">
         <button
           className="approve-button"
           type="button"
-          disabled={busy}
+          disabled={busy || disabled}
           onClick={() => void decide(true)}
         >
           Approve refund
@@ -55,7 +57,7 @@ export function ReviewPanel({ reason, onReview }: ReviewPanelProps) {
         <button
           className="reject-button"
           type="button"
-          disabled={busy}
+          disabled={busy || disabled}
           onClick={() => void decide(false)}
         >
           Reject

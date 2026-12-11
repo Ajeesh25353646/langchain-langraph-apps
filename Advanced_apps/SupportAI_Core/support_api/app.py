@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import functools
 import logging
 import os
 from collections.abc import Callable, Iterator
@@ -11,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from . import __version__
@@ -23,6 +25,10 @@ from .streaming import async_sse_bytes, encode_sse, iter_message_events
 logger = logging.getLogger(__name__)
 TicketLogger = Callable[[dict[str, Any], str], None]
 DEFAULT_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+TRANSFER_MESSAGE = (
+    "I have flagged this for our customer executive. A human agent will review "
+    "your request and get back to you shortly. This ticket is now on hold."
+)
 
 
 def _origins(configured: list[str] | None) -> list[str]:
@@ -112,12 +118,32 @@ def create_app(
 
     @app.get("/api/tickets/{ticket_id}/raw-state")
     def get_raw_state(ticket_id: str) -> dict[str, Any]:
-        tickets.require(ticket_id)
-        return build_raw_state(graph.get_state(config_for(ticket_id)))
+        ticket = tickets.require(ticket_id)
+        return build_raw_state(
+            graph.get_state(config_for(ticket_id)),
+            supervisor_notes=ticket.supervisor_notes,
+        )
 
     @app.post("/api/tickets/{ticket_id}/messages")
     async def send_message(ticket_id: str, payload: MessagePayload) -> StreamingResponse:
         ticket = tickets.require(ticket_id)
+        if not tickets.try_acquire_execution(ticket_id):
+            raise TicketConflictError(
+                "ticket_run_in_progress",
+                "Another run is already in progress for this ticket.",
+            )
+        try:
+            ticket = tickets.require(ticket_id)
+            if ticket.resolved:
+                raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
+            if review_pending(ticket_id):
+                raise TicketConflictError(
+                    "review_pending",
+                    "This ticket is waiting for human review.",
+                )
+        except Exception:
+            tickets.release_execution(ticket_id)
+            raise
 
         def produce(stop_event) -> Iterator[bytes]:
             events = iter_message_events(
@@ -132,7 +158,10 @@ def create_app(
                 yield encode_sse(event)
 
         return StreamingResponse(
-            async_sse_bytes(produce),
+            async_sse_bytes(
+                produce,
+                on_done=functools.partial(tickets.release_execution, ticket.id),
+            ),
             media_type="text/event-stream",
             headers={
                 "Cache-Control": "no-cache",
@@ -143,7 +172,7 @@ def create_app(
 
     @app.post("/api/tickets/{ticket_id}/resolve")
     def resolve_ticket(ticket_id: str) -> dict[str, Any]:
-        with tickets.lifecycle_lock(ticket_id):
+        with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             if review_pending(ticket_id):
                 raise TicketConflictError(
                     "review_pending",
@@ -154,7 +183,7 @@ def create_app(
 
     @app.post("/api/tickets/{ticket_id}/feedback")
     def submit_feedback(ticket_id: str, payload: FeedbackPayload) -> dict[str, Any]:
-        with tickets.lifecycle_lock(ticket_id):
+        with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             ticket = tickets.require(ticket_id)
             if ticket.rating is not None:
                 raise TicketConflictError(
@@ -172,7 +201,7 @@ def create_app(
 
     @app.post("/api/tickets/{ticket_id}/escalate")
     def escalate_ticket(ticket_id: str) -> dict[str, Any]:
-        with tickets.lifecycle_lock(ticket_id):
+        with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             ticket = tickets.require(ticket_id)
             if ticket.resolved:
                 raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")
@@ -183,23 +212,27 @@ def create_app(
                 )
             graph.update_state(
                 config_for(ticket_id),
-                {"intent": "technical_issue"},
-                as_node="triage",
+                {
+                    "requires_human_approval": True,
+                    "escalation_notes": "Customer requested a human representative.",
+                    "is_approved": False,
+                    "resolution": TRANSFER_MESSAGE,
+                    "messages": [AIMessage(content=TRANSFER_MESSAGE)],
+                },
+                as_node="escalation",
             )
+            graph.invoke(None, config_for(ticket_id))
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
     def save_notes(ticket_id: str, payload: NotesPayload) -> dict[str, Any]:
-        ticket = tickets.require(ticket_id)
-        graph.update_state(
-            config_for(ticket_id),
-            {"supervisor_notes": payload.notes},
-        )
-        return snapshot_for(ticket)
+        with tickets.execution_lock(ticket_id):
+            ticket = tickets.save_supervisor_notes(ticket_id, payload.notes)
+            return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/review")
     def review_ticket(ticket_id: str, payload: ReviewPayload) -> dict[str, Any]:
-        with tickets.lifecycle_lock(ticket_id):
+        with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             ticket = tickets.require(ticket_id)
             if ticket.resolved:
                 raise TicketConflictError("ticket_resolved", "This ticket is already resolved.")

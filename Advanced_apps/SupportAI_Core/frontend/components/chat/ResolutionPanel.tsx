@@ -8,9 +8,10 @@ import type { FeedbackRating } from "@/lib/ticket";
 interface ResolutionPanelProps {
   feedbackSubmitted: boolean;
   onFeedback: (rating: FeedbackRating, comment?: string) => Promise<void>;
+  disabled?: boolean;
 }
 
-export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPanelProps) {
+export function ResolutionPanel({ feedbackSubmitted, onFeedback, disabled = false }: ResolutionPanelProps) {
   const [negative, setNegative] = useState(false);
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
@@ -44,9 +45,9 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
   return (
     <section className="resolution-card" aria-labelledby="resolution-title">
       <span className="resolution-icon"><CheckCircle2 aria-hidden="true" /></span>
-      <h2 id="resolution-title">This conversation is resolved</h2>
+      <h1 id="resolution-title">This conversation is resolved</h1>
       <p>Your ticket is closed. A quick rating helps improve future support.</p>
-      {error && <p className="inline-error" role="alert">{error}</p>}
+      {error && !feedbackSubmitted && <p className="inline-error" role="alert">{error}</p>}
       {feedbackSubmitted ? (
         <div className="feedback-success" role="status">
           <Check aria-hidden="true" /> Feedback recorded. Thank you.
@@ -57,7 +58,7 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
             <button
               className="feedback-button"
               type="button"
-              disabled={busy}
+              disabled={busy || disabled}
               onClick={() => void submitRating("thumbs_up")}
             >
               Satisfied
@@ -65,7 +66,7 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
             <button
               className="feedback-button"
               type="button"
-              disabled={busy}
+              disabled={busy || disabled}
               onClick={() => setNegative(true)}
             >
               Not satisfied
@@ -80,7 +81,7 @@ export function ResolutionPanel({ feedbackSubmitted, onFeedback }: ResolutionPan
                 onChange={(event) => setComment(event.target.value)}
                 placeholder="Share what could have been better"
               />
-              <button className="send-button" type="submit" disabled={busy}>
+              <button className="send-button" type="submit" disabled={busy || disabled}>
                 Send feedback
               </button>
             </form>

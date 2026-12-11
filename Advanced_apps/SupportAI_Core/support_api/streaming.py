@@ -16,6 +16,7 @@ from langchain_core.messages import AIMessage, HumanMessage
 
 from .registry import TicketRecord
 from .serialization import StateSnapshotLike, TicketSnapshot
+from .technical_contract import route_after_technical
 
 logger = logging.getLogger(__name__)
 
@@ -78,7 +79,9 @@ def _next_node(node_name: str, node_state: dict[str, Any]) -> str | None:
         if intent == "off_topic":
             return "off_topic"
         return "inquiry"
-    if node_name in {"technical", "inquiry", "off_topic", "human_review"}:
+    if node_name == "technical":
+        return route_after_technical(node_state)
+    if node_name in {"inquiry", "off_topic", "human_review"}:
         return "respond"
     if node_name == "escalation":
         return "human_review"
@@ -127,6 +130,8 @@ def iter_message_events(
             chunk_type = chunk.get("type")
             if chunk_type == "updates":
                 for node_name, raw_state in chunk.get("data", {}).items():
+                    if node_name not in NODE_LABELS:
+                        continue
                     node_state = raw_state if isinstance(raw_state, dict) else {}
                     next_node = _next_node(node_name, node_state)
                     if node_name == "guardrail" and node_state.get("is_blocked"):
@@ -214,7 +219,10 @@ def iter_message_events(
         )
 
 
-async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
+async def async_sse_bytes(
+    producer: ByteProducer,
+    on_done: Callable[[], None] | None = None,
+) -> AsyncIterator[bytes]:
     """Bridge one blocking producer through a bounded queue and async iterator."""
 
     loop = asyncio.get_running_loop()
@@ -252,7 +260,24 @@ async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
             if not stop_event.is_set():
                 put(done)
 
-    worker = asyncio.create_task(asyncio.to_thread(work))
+    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    worker = executor.submit(work)
+    notified = False
+    notify_lock = threading.Lock()
+
+    def notify_done(_future: concurrent.futures.Future) -> None:
+        nonlocal notified
+        with notify_lock:
+            if notified:
+                return
+            notified = True
+        try:
+            if on_done is not None:
+                on_done()
+        finally:
+            executor.shutdown(wait=False)
+
+    worker.add_done_callback(notify_done)
     try:
         while True:
             item = await queue.get()
@@ -267,7 +292,8 @@ async def async_sse_bytes(producer: ByteProducer) -> AsyncIterator[bytes]:
         if worker.done():
             try:
                 worker.result()
-            except (asyncio.CancelledError, RuntimeError):
+            except Exception:
                 pass
+            notify_done(worker)
         else:
             worker.cancel()

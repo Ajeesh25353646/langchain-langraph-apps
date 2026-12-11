@@ -155,12 +155,17 @@ def build_snapshot(
             "next": list(state.next or ()) if state is not None else [],
             "awaitingReview": awaiting_review,
             "escalationNotes": reason,
-            "supervisorNotes": values.get("supervisor_notes"),
+            "supervisorNotes": ticket.supervisor_notes
+            if ticket.supervisor_notes is not None
+            else values.get("supervisor_notes"),
         },
     }
 
 
-def build_raw_state(state: StateSnapshotLike | None) -> dict[str, Any]:
+def build_raw_state(
+    state: StateSnapshotLike | None,
+    supervisor_notes: str | None = None,
+) -> dict[str, Any]:
     if state is None:
         return {}
     raw = {
@@ -169,5 +174,7 @@ def build_raw_state(state: StateSnapshotLike | None) -> dict[str, Any]:
         if field in state.values
         and isinstance(state.values[field], (str, int, float, bool, list, dict, type(None)))
     }
+    if supervisor_notes is not None:
+        raw["supervisor_notes"] = supervisor_notes
     raw["messages"] = _messages(state.values)
     return raw

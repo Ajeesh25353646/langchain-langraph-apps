@@ -49,7 +49,11 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
     run,
     error,
     loading,
+    actionPending,
+    canRetry,
+    retry,
     create,
+    reload,
     sendMessage,
     resolve,
     submitFeedback,
@@ -66,6 +70,16 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
   const awaitingReview = snapshot?.orchestration.awaitingReview ?? false;
   const showWelcome = messages.length === 0 && !run.draftAnswer && !isResolved;
   const displayError = error ?? run.error;
+
+  useEffect(() => {
+    if (!ticketId || !awaitingReview) {
+      return;
+    }
+    const interval = setInterval(() => {
+      void reload({ silent: true });
+    }, 3000);
+    return () => clearInterval(interval);
+  }, [awaitingReview, reload, ticketId]);
 
   return (
     <>
@@ -116,6 +130,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
               <ResolutionPanel
                 feedbackSubmitted={snapshot?.ticket.feedbackSubmitted ?? false}
                 onFeedback={submitFeedback}
+                disabled={actionPending}
               />
             ) : (
               <div className="conversation-panel">
@@ -141,6 +156,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                 <button
                   className="secondary-action"
                   type="button"
+                  disabled={actionPending || run.status === "running"}
                   onClick={() => void resolve().catch(() => undefined)}
                 >
                   Mark as resolved
@@ -149,6 +165,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                   <button
                     className="secondary-action"
                     type="button"
+                    disabled={actionPending || run.status === "running"}
                     onClick={() => void escalate().catch(() => undefined)}
                   >
                     Talk to a human representative
@@ -162,6 +179,9 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                 draft={draft}
                 onDraftChange={setDraft}
                 onSend={() => void sendMessage()}
+                onRetry={() => void retry().catch(() => undefined)}
+                canRetry={canRetry}
+                disabled={awaitingReview || actionPending}
                 running={run.status === "running"}
                 hasMessages={messages.length > 0}
                 error={displayError}

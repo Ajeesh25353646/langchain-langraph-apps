@@ -1,5 +1,6 @@
 """Small graph-state fakes shared by the transport tests."""
 
+import threading
 from types import SimpleNamespace
 from typing import Any
 
@@ -75,12 +76,37 @@ class FakeGraph:
         as_node: str | None = None,
     ) -> SimpleNamespace:
         self.update_calls.append((config, values, as_node))
-        self.state.values.update(values)
+        updates = dict(values)
+        if "messages" in updates:
+            updates["messages"] = [*self.state.values.get("messages", []), *updates["messages"]]
+        self.state.values.update(updates)
+        if as_node == "escalation" and values.get("requires_human_approval"):
+            self.state.next = ("human_review",)
         return self.state
 
     def invoke(self, command: Any, config: dict[str, Any]) -> dict[str, Any]:
         self.invoke_calls.append((command, config))
+        if command is None:
+            self.state.next = ("human_review",)
+            return self.state.values
         self.state.values["is_approved"] = command.resume["approved"]
         self.state.values["supervisor_notes"] = command.resume["comment"]
         self.state.next = ()
         return self.state.values
+
+
+class BlockingFakeGraph(FakeGraph):
+    """Fake graph whose stream blocks until the test releases it."""
+
+    def __init__(self, chunks: list[dict[str, Any]] | None = None) -> None:
+        super().__init__(chunks=chunks)
+        self.entered = threading.Event()
+        self.release = threading.Event()
+
+    def stream(self, *args: Any, **kwargs: Any):
+        self.stream_calls.append((args, kwargs))
+        if self.stream_error is not None:
+            raise self.stream_error
+        self.entered.set()
+        self.release.wait(10)
+        yield from self.chunks

@@ -29,6 +29,7 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
     run,
     error,
     loading,
+    actionPending,
     create,
     reload,
     saveNotes,
@@ -98,6 +99,7 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
                 key={ticketId}
                 initialNotes={snapshot.orchestration.supervisorNotes}
                 onSave={saveNotes}
+                disabled={actionPending}
               />
             </TranscriptPanel>
             <div className="ops-side">
@@ -105,6 +107,7 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
                 <ReviewPanel
                   reason={snapshot.orchestration.escalationNotes}
                   onReview={review}
+                  disabled={actionPending}
                 />
               )}
               <AgentRoute nodeStates={run.nodeStates} activeLabel={run.activeLabel} compact />

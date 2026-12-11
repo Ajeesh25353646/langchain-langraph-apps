@@ -7,18 +7,24 @@ interface ComposerProps {
   draft: string;
   onDraftChange: (value: string) => void;
   onSend: () => void;
+  onRetry: () => void;
+  canRetry: boolean;
   running: boolean;
   hasMessages: boolean;
   error: string | null;
+  disabled?: boolean;
 }
 
 export function Composer({
   draft,
   onDraftChange,
   onSend,
+  onRetry,
+  canRetry,
   running,
   hasMessages,
   error,
+  disabled = false,
 }: ComposerProps) {
   const label = hasMessages ? "Add more detail" : "Tell us what happened";
 
@@ -39,9 +45,11 @@ export function Composer({
       {error && (
         <div className="inline-error" role="alert">
           <p>{error}</p>
-          <button className="retry-button" type="button" onClick={onSend}>
-            Try again
-          </button>
+          {canRetry && (
+            <button className="retry-button" type="button" onClick={onRetry} disabled={disabled}>
+              Try again
+            </button>
+          )}
         </div>
       )}
       <form className="composer-box" onSubmit={submit}>
@@ -55,7 +63,7 @@ export function Composer({
           placeholder={hasMessages
             ? "Share an error code or any steps you’ve tried…"
             : "Type your question here…"}
-          disabled={running}
+          disabled={running || disabled}
         />
         <div className="composer-footer">
           <span className="privacy-note">
@@ -65,7 +73,7 @@ export function Composer({
           <button
             className="send-button"
             type="submit"
-            disabled={running || !draft.trim()}
+            disabled={running || disabled || !draft.trim()}
           >
             Send <Send aria-hidden="true" />
           </button>

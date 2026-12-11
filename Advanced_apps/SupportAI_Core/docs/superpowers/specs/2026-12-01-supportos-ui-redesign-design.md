@@ -239,3 +239,14 @@ The builder may refine component names, module splits, exact SVG geometry, and s
 7. `main.py` and the legacy Streamlit app remain intact.
 8. Deterministic backend/frontend tests and production build pass; screenshots verify primary layouts.
 9. Deployment and latency optimization are not silently included.
+
+## Review Remediation Decisions (2026-12-11)
+
+These decisions supersede conflicting reviewer suggestions and record the discussed product intent:
+
+- **Resolved vs. review are different states.** "Resolved" is the customer-closed state that shows the feedback panel. Human review is a temporary hold: the customer cannot send new messages while it is pending, a supervisor approves or rejects, and the ticket then returns to active for the customer to continue or explicitly resolve.
+- **One ticket, serialized work.** Graph execution and lifecycle mutations for the same ticket are serialized server-side. Different tickets remain independent within the single API process. Resolved, pending-review, and already-running tickets reject new messages with safe `409` conflicts.
+- **Manual handoff creates the hold.** "Talk to a human representative" (offered after 8 serialized messages) immediately creates pending human review instead of only changing intent.
+- **Technical escalation is agent-controlled.** The technical agent may call a `transfer_to_human(reason)` tool when it cannot safely resolve an issue; that call sets `requires_human_approval` and routes the same turn to review. Escalation is never detected by matching words in the answer text. Prose answers, state updates, and streaming are otherwise unchanged.
+- **Uncertain outcomes reconcile before retry.** If a snapshot shows a request was accepted, or a lifecycle response is lost after possible acceptance, the client reloads authoritative state instead of restoring prompts or blindly retrying. "Try again" retries the actual failed action (including ticket creation).
+- **Intentional non-changes.** The current visuals, colors, and target sizes stay as approved. Caught triage failures continue as general inquiry/RAG and are not surfaced as failed runs. No new visible route-level Error state is added. Authentication, deployment, durable/multi-replica storage, supervisor chat takeover, provider changes, and latency work remain outside this remediation; supervisor participation in the chat is a future planned feature.

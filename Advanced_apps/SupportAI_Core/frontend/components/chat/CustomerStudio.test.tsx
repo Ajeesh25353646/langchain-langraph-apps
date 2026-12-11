@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,6 +29,9 @@ function controller(
     run: createInitialRunState(),
     error: null,
     loading: false,
+    actionPending: false,
+    canRetry: false,
+    retry: vi.fn().mockResolvedValue(undefined),
     create: vi.fn(),
     reload: vi.fn(),
     sendMessage: vi.fn(),
@@ -177,6 +180,7 @@ describe("CustomerStudio", () => {
       draft: "Keep this draft",
       run: failedRun,
       error: "The support agent could not complete this run.",
+      canRetry: true,
     });
     vi.mocked(useTicketController).mockReturnValue(current);
     render(<CustomerStudio />);
@@ -185,6 +189,80 @@ describe("CustomerStudio", () => {
       "Keep this draft",
     );
     await user.click(screen.getByRole("button", { name: "Try again" }));
-    expect(current.sendMessage).toHaveBeenCalledOnce();
+    expect(current.retry).toHaveBeenCalledOnce();
+    expect(current.sendMessage).not.toHaveBeenCalled();
+  });
+
+  it("disables resolution and escalation while a run is active", () => {
+    const current = controller({
+      messages: makeMessages(8),
+      run: { ...createInitialRunState(), status: "running" as const },
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.getByRole("button", { name: "Mark as resolved" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Talk to a human representative" })).toBeDisabled();
+  });
+
+  it("disables the composer while human review is pending", () => {
+    const current = controller({
+      messages: makeMessages(8),
+      draft: "Still waiting",
+      snapshot: makeSnapshot({
+        messages: makeMessages(8),
+        ticket: { status: "review" },
+        orchestration: { awaitingReview: true, next: ["human_review"] },
+      }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(screen.getByRole("textbox", { name: "Add more detail" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: /Send/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Mark as resolved" })).not.toBeInTheDocument();
+  });
+
+  it("polls silently only while human review is pending", () => {
+    vi.useFakeTimers();
+    try {
+      const reload = vi.fn().mockResolvedValue(undefined);
+      const pending = controller({
+        reload,
+        snapshot: makeSnapshot({
+          ticket: { status: "review" },
+          orchestration: { awaitingReview: true, next: ["human_review"] },
+        }),
+      });
+      vi.mocked(useTicketController).mockReturnValue(pending);
+      const { rerender } = render(<CustomerStudio />);
+
+      act(() => vi.advanceTimersByTime(3000));
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(reload).toHaveBeenCalledWith({ silent: true });
+
+      const laterReload = vi.fn().mockResolvedValue(undefined);
+      vi.mocked(useTicketController).mockReturnValue(
+        controller({ reload: laterReload }),
+      );
+      rerender(<CustomerStudio />);
+      act(() => vi.advanceTimersByTime(6000));
+      expect(reload).toHaveBeenCalledTimes(1);
+      expect(laterReload).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("renders the resolved title as the page heading", () => {
+    const current = controller({
+      snapshot: makeSnapshot({ ticket: { isResolved: true, status: "resolved" } }),
+    });
+    vi.mocked(useTicketController).mockReturnValue(current);
+    render(<CustomerStudio />);
+
+    expect(
+      screen.getByRole("heading", { name: "This conversation is resolved", level: 1 }),
+    ).toBeVisible();
   });
 });

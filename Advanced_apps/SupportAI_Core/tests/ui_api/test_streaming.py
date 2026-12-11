@@ -77,6 +77,38 @@ def test_technical_run_preserves_node_and_token_order() -> None:
     assert kwargs == {"stream_mode": ["updates", "messages"], "version": "v2"}
 
 
+def test_interrupt_chunk_is_not_emitted_as_node_event() -> None:
+    graph = FakeGraph(
+        chunks=[
+            {"type": "updates", "data": {"guardrail": {"is_blocked": False}}},
+            {"type": "updates", "data": {"triage": {"intent": "refund"}}},
+            {
+                "type": "updates",
+                "data": {"escalation": {"requires_human_approval": True}},
+            },
+            {"type": "updates", "data": {"__interrupt__": [{"value": {"type": "human_approval"}}]}},
+        ],
+        state=make_state(next_nodes=("human_review",)),
+    )
+    ticket = TicketRegistry().create()
+
+    events = list(
+        iter_message_events(
+            graph,
+            ticket,
+            "I want a refund of ₹5,000",
+            lambda state: build_snapshot(ticket, state),
+        )
+    )
+
+    node_names = [
+        event.data["node"] for event in events if event.name == "node"
+    ]
+    assert "__interrupt__" not in node_names
+    assert events[-1].name == "run_completed"
+    assert events[-1].data["status"] == "review"
+
+
 def test_off_topic_run_emits_one_complete_fallback_message() -> None:
     state = make_state(
         {
@@ -221,6 +253,36 @@ def test_sse_encoding_is_compact_utf8() -> None:
     assert encoded.decode("utf-8") == 'event: token\ndata: {"delta":"₹"}\n\n'
 
 
+def test_technical_flag_true_routes_to_escalation() -> None:
+    graph = FakeGraph(
+        chunks=[
+            {"type": "updates", "data": {"guardrail": {"is_blocked": False}}},
+            {"type": "updates", "data": {"triage": {"intent": "technical_issue"}}},
+            {
+                "type": "updates",
+                "data": {"technical": {"resolution": "Needs account access", "requires_human_approval": True}},
+            },
+            {"type": "updates", "data": {"escalation": {"requires_human_approval": True}}},
+        ]
+    )
+    ticket = TicketRegistry().create()
+
+    events = list(
+        iter_message_events(
+            graph,
+            ticket,
+            "Checkout fails",
+            lambda state: build_snapshot(ticket, state),
+        )
+    )
+
+    technical = [
+        event for event in events
+        if event.name == "node" and event.data["node"] == "technical" and event.data["status"] == "complete"
+    ]
+    assert technical and technical[0].data["nextNode"] == "escalation"
+
+
 @pytest.mark.asyncio
 async def test_async_bridge_yields_every_produced_chunk() -> None:
     def producer(stop_event: threading.Event):
@@ -254,3 +316,30 @@ async def test_closing_the_bridge_signals_producer_and_stops_consumption() -> No
 
     assert await asyncio.to_thread(producer_stopped.wait, 1)
     assert producer_stopped.is_set()
+
+
+@pytest.mark.asyncio
+async def test_async_bridge_on_done_waits_for_blocked_producer() -> None:
+    producer_started = threading.Event()
+    release_producer = threading.Event()
+    done_calls: list[bool] = []
+
+    def producer(stop_event: threading.Event):
+        yield b"first"
+        producer_started.set()
+        release_producer.wait(5)
+        yield b"second"
+
+    stream = async_sse_bytes(producer, on_done=lambda: done_calls.append(True))
+    assert await asyncio.wait_for(anext(stream), timeout=1) == b"first"
+    assert await asyncio.to_thread(producer_started.wait, 1)
+
+    await asyncio.wait_for(stream.aclose(), timeout=1)
+    assert done_calls == []
+
+    release_producer.set()
+    for _ in range(100):
+        if done_calls:
+            break
+        await asyncio.sleep(0.01)
+    assert done_calls == [True]
