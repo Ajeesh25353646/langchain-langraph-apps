@@ -83,14 +83,23 @@ def test_escalation_and_notes_use_the_existing_state_updates() -> None:
     )
 
     assert escalated.status_code == 200
-    assert escalated.json()["intelligence"]["intent"] == "technical_issue"
+    assert escalated.json()["orchestration"]["awaitingReview"] is True
+    assert escalated.json()["ticket"]["status"] == "review"
     assert notes.status_code == 200
     expected_config = {"configurable": {"thread_id": ticket_id}}
-    assert graph.update_calls[0] == (
-        expected_config,
-        {"intent": "technical_issue"},
-        "triage",
+    transfer = (
+        "I have flagged this for our customer executive. A human agent will review "
+        "your request and get back to you shortly. This ticket is now on hold."
     )
+    update_config, update_values, update_node = graph.update_calls[0]
+    assert update_config == expected_config
+    assert update_node == "escalation"
+    assert update_values["requires_human_approval"] is True
+    assert update_values["is_approved"] is False
+    assert update_values["escalation_notes"] == "Customer requested a human representative."
+    assert update_values["resolution"] == transfer
+    assert [message.content for message in update_values["messages"]] == [transfer]
+    assert graph.invoke_calls == [(None, expected_config)]
     assert graph.update_calls[1] == (
         expected_config,
         {"supervisor_notes": "Check the payment receipt"},
@@ -160,6 +169,20 @@ def test_escalation_during_review_is_a_safe_conflict() -> None:
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "review_pending"
     assert graph.update_calls == []
+
+
+def test_escalation_after_resolution_is_safe_conflict() -> None:
+    graph = FakeGraph()
+    client, _, _ = make_workflow_client(graph)
+    ticket_id = create_ticket(client)
+    assert client.post(f"/api/tickets/{ticket_id}/resolve").status_code == 200
+
+    response = client.post(f"/api/tickets/{ticket_id}/escalate")
+
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "ticket_resolved"
+    assert graph.update_calls == []
+    assert graph.invoke_calls == []
 
 
 def test_raw_state_is_allowlisted_and_redacted() -> None:

@@ -12,6 +12,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, StreamingResponse
+from langchain_core.messages import AIMessage
 from langgraph.types import Command
 
 from . import __version__
@@ -24,6 +25,10 @@ from .streaming import async_sse_bytes, encode_sse, iter_message_events
 logger = logging.getLogger(__name__)
 TicketLogger = Callable[[dict[str, Any], str], None]
 DEFAULT_ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+TRANSFER_MESSAGE = (
+    "I have flagged this for our customer executive. A human agent will review "
+    "your request and get back to you shortly. This ticket is now on hold."
+)
 
 
 def _origins(configured: list[str] | None) -> list[str]:
@@ -203,9 +208,16 @@ def create_app(
                 )
             graph.update_state(
                 config_for(ticket_id),
-                {"intent": "technical_issue"},
-                as_node="triage",
+                {
+                    "requires_human_approval": True,
+                    "escalation_notes": "Customer requested a human representative.",
+                    "is_approved": False,
+                    "resolution": TRANSFER_MESSAGE,
+                    "messages": [AIMessage(content=TRANSFER_MESSAGE)],
+                },
+                as_node="escalation",
             )
+            graph.invoke(None, config_for(ticket_id))
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
