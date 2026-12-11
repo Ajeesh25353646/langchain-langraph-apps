@@ -141,36 +141,23 @@ export function useTicketController({
     }
   }, [applySnapshot]);
 
-  const reconcile = useCallback(
-    async (id: string, generation: number): Promise<TicketSnapshot | null> => {
-      const next = await getTicket(id);
-      if (generationRef.current !== generation || ticketIdRef.current !== id) {
-        return null;
-      }
-      if (next.ticket.id !== id) {
-        throw invalidSnapshotError();
-      }
-      applySnapshot(next);
-      return next;
-    },
-    [applySnapshot],
-  );
-
   const reload = useCallback(
     async (options?: ReloadOptions): Promise<void> => {
       const id = ticketIdRef.current;
       if (!id) {
-        if (!options?.silent) {
-          setLoading(false);
-        }
         return;
       }
       const generation = generationRef.current;
-      if (!options?.silent) {
-        setLoading(true);
-      }
+      // Loading starts true for initial loads; manual reloads keep current
+      // content visible instead of flashing the full-page loader.
       try {
-        await reconcile(id, generation);
+        const next = await getTicket(id);
+        if (generationRef.current === generation && ticketIdRef.current === id) {
+          if (next.ticket.id !== id) {
+            throw invalidSnapshotError();
+          }
+          applySnapshot(next);
+        }
       } catch (reason) {
         if (!options?.silent && generationRef.current === generation) {
           setError(errorMessage(reason));
@@ -181,7 +168,7 @@ export function useTicketController({
         }
       }
     },
-    [reconcile],
+    [applySnapshot],
   );
 
   useEffect(() => {
@@ -260,7 +247,7 @@ export function useTicketController({
       );
       if (isCurrent() && failedEvent) {
         if (snapshotContainsSubmitted) {
-          await reconcile(id, generation).catch(() => null);
+          await reload({ silent: true });
           setFailedAction(null);
         } else {
           restoreDraft();
@@ -273,7 +260,7 @@ export function useTicketController({
       }
       const message = errorMessage(reason);
       if (snapshotContainsSubmitted) {
-        await reconcile(id, generation).catch(() => null);
+        await reload({ silent: true });
         setFailedAction(null);
       } else {
         restoreDraft();
@@ -295,7 +282,7 @@ export function useTicketController({
         abortRef.current = null;
       }
     }
-  }, [applySnapshot, draft, reconcile, run.status]);
+  }, [applySnapshot, draft, reload, run.status]);
 
   const perform = useCallback(
     async (
@@ -329,16 +316,16 @@ export function useTicketController({
         if (!isCurrent()) {
           return;
         }
-        let reconciled: TicketSnapshot | null = null;
-        try {
-          reconciled = await reconcile(id, generation);
-        } catch {
-          reconciled = null;
-        }
+        await reload({ silent: true });
         if (!isCurrent()) {
           return;
         }
-        if (reconciled !== null && options?.committed?.(reconciled) === true) {
+        const reconciled = snapshotRef.current;
+        if (
+          reconciled !== null &&
+          reconciled.ticket.id === id &&
+          options?.committed?.(reconciled) === true
+        ) {
           setError(null);
           setFailedAction(null);
           return;
@@ -353,7 +340,7 @@ export function useTicketController({
         }
       }
     },
-    [applySnapshot, reconcile],
+    [applySnapshot, reload],
   );
 
   const resolve = useCallback(
