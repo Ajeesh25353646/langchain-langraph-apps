@@ -235,7 +235,7 @@
       <p class="subtitle">Multi-Agent Customer Support Platform - Production Architecture</p>
       <div class="badge-row">
         <span class="badge blue">LangGraph 1.2.2</span>
-        <span class="badge green">DeepSeek V4 Flash</span>
+        <span class="badge green">Gemini 3.5 Flash-Lite</span>
         <span class="badge purple">Pinecone Serverless</span>
         <span class="badge amber">Presidio PII</span>
         <span class="badge">10 Agent Nodes</span>
@@ -267,8 +267,8 @@ graph TD
     end
 
     subgraph Layer2["Layer 2: Agent Orchestration (LangGraph)"]
-        TRIAGE["Triage Node - DeepSeek V4 Flash Structured Output"]
-        TECH["Technical Node - RAG + Context + LLM"]
+        TRIAGE["Triage Node - Gemini 3.5 Flash-Lite Structured Output"]
+        TECH["Technical Node - RAG + transfer_to_human on failure"]
         INQ["Inquiry Node - RAG + Context + LLM"]
         ESC["Escalation Node - Policy + HITL"]
         OFF["Off-Topic Node - Static Reply"]
@@ -278,7 +278,7 @@ graph TD
     end
 
     subgraph Layer3["Layer 3: Data and Persistence"]
-        KB[("kb.json - 1,137 QA pairs")]
+        KB[("kb.json - 142 cleaned QA pairs")]
         PV[("Pinecone Serverless - 768-dim, cosine")]
         RR["FlashRank Reranker - top-10 to top-3"]
         SQL[("SQLite DB - relational logs")]
@@ -321,11 +321,11 @@ graph TD
         </div>
         <div class="card">
           <h3>Orchestration Layer</h3>
-          <p><span class="label">10 nodes</span> built with LangGraph <span class="file-path">main.py:883-941</span>. A Triage agent (DeepSeek V4 Flash via OpenCode Zen) routes to 4 specialist nodes: Technical (RAG-augmented), Inquiry (RAG-augmented), Escalation (policy-engine + HITL), and Off-Topic. Summarization auto-triggers after 8 messages.</p>
+          <p><span class="label">10 nodes</span> built with LangGraph <span class="file-path">main.py:883-941</span>. A Triage agent (Gemini 3.5 Flash-Lite via Google's OpenAI-compatible API) routes to 4 specialist nodes: Technical (RAG-augmented with an agent-controlled transfer_to_human tool), Inquiry (RAG-augmented), Escalation (policy-engine + HITL), and Off-Topic. Summarization auto-triggers after 8 messages.</p>
         </div>
         <div class="card">
           <h3>Data Layer</h3>
-          <p>RAG pipeline: <span class="file-path">kb.json</span> (1,137 QA pairs from Bitext dataset) seeded into Pinecone Serverless (768-dim, cosine). Base retriever fetches top-10, FlashRank reranker <span class="file-path">main.py:373</span> re-scores to top-3 using <span class="label green">ms-marco-MiniLM-L-12-v2</span>. Dual persistence via SQLite + JSONL for dashboard + fine-tuning.</p>
+          <p>RAG pipeline: <span class="file-path">kb.json</span> (142 support QA pairs from Bitext dataset, with template placeholders cleaned) seeded into Pinecone Serverless index <span class="label green">support-kb-bge-base-768-v2</span> (768-dim, cosine). Base retriever fetches top-10, FlashRank reranker <span class="file-path">main.py:373</span> re-scores to top-3 using <span class="label green">ms-marco-MiniLM-L-12-v2</span>. Dual persistence via SQLite + JSONL for dashboard + fine-tuning.</p>
         </div>
       </div>
     </div>
@@ -365,14 +365,15 @@ graph LR
       <div class="split-2">
         <div class="card">
           <h3>State Architecture</h3>
-          <p><span class="file-path">main.py:224-241</span> - The <span class="label">SupportState</span> TypedDict carries 17 fields through every node: <span class="label">messages</span> (add_messages reducer), <span class="label">customer_id</span>, <span class="label">ticket_id</span>, <span class="label">intent</span>, <span class="label">priority</span>, <span class="label">sentiment</span>, <span class="label">refund_amount</span>, <span class="label">issue_description</span>, <span class="label">resolution</span>, <span class="label">requires_human_approval</span>, <span class="label">is_approved</span>, <span class="label">is_blocked</span>, <span class="label">escalation_notes</span>, <span class="label">summary</span>, <span class="label">user_rating</span>, <span class="label">user_feedback</span>, <span class="label">supervisor_notes</span>. Checkpointer uses <span class="label green">MemorySaver</span> for in-memory persistence.</p>
+          <p><span class="file-path">main.py:224-241</span> - The <span class="label">SupportState</span> TypedDict carries 18 fields through every node: <span class="label">messages</span> (add_messages reducer), <span class="label">customer_id</span>, <span class="label">ticket_id</span>, <span class="label">intent</span>, <span class="label">priority</span>, <span class="label">sentiment</span>, <span class="label">refund_amount</span>, <span class="label">issue_description</span>, <span class="label">resolution</span>, <span class="label">requires_human_approval</span>, <span class="label">is_approved</span>, <span class="label">is_resolved</span>, <span class="label">is_blocked</span>, <span class="label">escalation_notes</span>, <span class="label">summary</span>, <span class="label">user_rating</span>, <span class="label">user_feedback</span>, and <span class="label">supervisor_notes</span>. Checkpointer uses <span class="label green">MemorySaver</span> for in-memory persistence. In the Next.js API, supervisor notes are stored as registry presentation metadata instead of mutating an interrupted graph thread.</p>
         </div>
         <div class="card">
           <h3>Routing Logic</h3>
-          <p><span class="file-path">main.py:861-879</span> - Two conditional routers:</p>
+          <p><span class="file-path">main.py:861-879</span> - Three conditional routers:</p>
           <ul>
             <li><span class="label">route_from_guardrail</span> - blocked goes to respond, safe goes to pii_detection</li>
             <li><span class="label">route_from_triage</span> - refund to escalation, technical to technical, inquiry to inquiry, off_topic to off_topic</li>
+            <li><span class="label">route_after_technical</span> - a `transfer_to_human` tool call sets the approval flag and routes to escalation; ordinary answers route to respond</li>
           </ul>
           <p>Escalation routes to Human Review which uses LangGraph's built-in <span class="label amber">interrupt()</span> pattern for HITL gating. The <span class="file-path">streamlit_app.py:296-297</span> also allows manual override from the UI.</p>
         </div>
@@ -416,14 +417,14 @@ graph LR
         <div class="mermaid">
 %%{init: {'theme': 'base', 'themeVariables': { 'background': '#0f172a', 'primaryColor': '#1e293b', 'primaryTextColor': '#e2e8f0', 'primaryBorderColor': '#334155', 'lineColor': '#8b5cf6', 'secondaryColor': '#0f172a', 'tertiaryColor': '#1e293b', 'fontSize': '12px' }}}%%
 graph TD
-    KB[(kb.json - 1,137 QA pairs)] --> EMB["BAAI/bge-base-en-v1.5 768-dim embeddings CPU"]
-    EMB --> PV[(Pinecone Serverless - us-east-1 cosine metric)]
+    KB[(kb.json - 142 cleaned QA pairs)] --> EMB["BAAI/bge-base-en-v1.5 768-dim embeddings CPU"]
+    EMB --> PV[(Pinecone Serverless index support-kb-bge-base-768-v2 - us-east-1 cosine metric)]
 
-    Q["User Query as issue_description"] --> QEMB["Qwen3 Embedding 0.6B"]
+    Q["User Query as issue_description"] --> QEMB["BAAI/bge-base-en-v1.5 - same 768-dim model"]
     QEMB --> PV
 
     PV -->|top-10| RR["FlashRank Reranker ms-marco-MiniLM-L-12-v2"]
-    RR -->|top-3| AGENT["Agent LLM DeepSeek V4 Flash"]
+    RR -->|top-3| AGENT["Agent LLM Gemini 3.5 Flash-Lite"]
 
     subgraph Optimizations["Performance Optimizations"]
         S1["Singleton LLM via _LLM_INSTANCE"]
@@ -436,11 +437,11 @@ graph TD
       <div class="split-4">
         <div class="card">
           <h3>Embedding Pipeline</h3>
-          <p>Uses <span class="label">BAAI/bge-base-en-v1.5</span> on CPU producing 768-dim vectors with cosine similarity. Encodes all 1,137 KB documents. The embedding model runs locally via <span class="file-path">main.py:282-293</span> with a custom wrapper around <span class="file-path">sentence_transformers</span>.</p>
+          <p>Uses <span class="label">BAAI/bge-base-en-v1.5</span> on CPU producing 768-dim vectors with cosine similarity. Encodes all 142 KB documents. The embedding model runs locally via <span class="file-path">main.py:282-293</span> with a custom wrapper around <span class="file-path">sentence_transformers</span>.</p>
         </div>
         <div class="card">
           <h3>Vector Store</h3>
-          <p>Pinecone Serverless index (<span class="label green">support-kb</span>) in AWS us-east-1. Batch population at 50 docs/chunk with 60s rate-limit backoff. Features a sentinel cache (<span class="file-path">/tmp/.supportai_pinecone_cache</span>) that skips <span class="label amber">list_indexes()</span> API call on restarts, saving about 2s.</p>
+          <p>Pinecone Serverless index (<span class="label green">support-kb-bge-base-768-v2</span>) in AWS us-east-1. Batch population at 50 docs/chunk with 60s rate-limit backoff. Features a sentinel cache (<span class="file-path">/tmp/.supportai_pinecone_cache</span>) that skips <span class="label amber">list_indexes()</span> API call on restarts, saving about 2s. The versioned index also allows cleaned KB data to repopulate safely.</p>
         </div>
         <div class="card">
           <h3>Cross-Encoder Reranker</h3>
@@ -692,7 +693,7 @@ graph TD
           <p><span class="file-path">streamlit_app.py:255-285</span> - Two feedback channels:</p>
           <ul>
             <li><span class="label">Customer Portal</span> - Thumbs Up/Down after resolution, with optional free-text for negative feedback. Stored via <span class="file-path">logger.py:33-98</span>.</li>
-            <li><span class="label">Supervisor Dashboard</span> - Internal notes field for agent operators to rate AI performance and add context. Saved via <span class="file-path">app.update_state()</span>.</li>
+            <li><span class="label">Supervisor Dashboard</span> - Internal notes field for agent operators to rate AI performance and add context. The legacy UI saves via <span class="file-path">app.update_state()</span>; the Next.js API stores notes as registry presentation metadata so pending interrupts are not cleared.</li>
           </ul>
           <p>All logged to both SQLite (dashboard queries) and JSONL (fine-tuning datasets).</p>
         </div>
@@ -766,7 +767,63 @@ graph TD
     </div>
 
     <!-- ============================================================ -->
-    <!-- SECTION 8: Infrastructure and Deployment -->
+    <!-- SECTION 8: SupportOS Next.js + FastAPI Transport -->
+    <!-- ============================================================ -->
+    <div class="section">
+      <div class="section-header">
+        <div class="icon blue">&#9670;</div>
+        <h2>SupportOS Next.js and FastAPI Transport</h2>
+        <span class="tag">New Interface</span>
+      </div>
+
+      <div class="mermaid-wrap">
+        <div class="mermaid">
+%%{init: {'theme': 'base', 'themeVariables': { 'background': '#0f172a', 'primaryColor': '#1e293b', 'primaryTextColor': '#e2e8f0', 'primaryBorderColor': '#334155', 'lineColor': '#3b82f6', 'secondaryColor': '#0f172a', 'tertiaryColor': '#1e293b', 'fontSize': '12px' }}}%%
+graph TD
+    subgraph UI["Next.js Customer Studio and Operations"]
+        CUST["Customer Studio - streaming composer, resolution, feedback"]
+        OPS["Operations - transcript, notes, review, redacted raw state"]
+        CTRL["Shared Ticket Controller - retry, reload, action sequencing"]
+        POLL["Review Polling - silent reload every 3 seconds while pending"]
+    end
+
+    subgraph API["FastAPI Support Adapter"]
+        REG["TicketRegistry - presentation metadata and per-ticket execution semaphore"]
+        SSE["Bounded SSE Bridge - validated events and disconnect cleanup"]
+        LIFE["Lifecycle Guards - resolved, review_pending, ticket_run_in_progress"]
+        ESC["Manual Handoff - escalation state plus graph.invoke(None)"]
+    end
+
+    GRAPH["Existing LangGraph Singleton - Gemini 3.5 Flash-Lite"]
+
+    CUST --> CTRL
+    OPS --> CTRL
+    CTRL --> SSE
+    SSE --> GRAPH
+    CTRL --> REG
+    REG --> LIFE
+    LIFE --> GRAPH
+    OPS -->|manual handoff or supervisor decision| ESC
+    ESC --> GRAPH
+    GRAPH -->|awaitingReview| POLL
+    POLL --> CTRL
+</div>
+      </div>
+
+      <div class="split-2">
+        <div class="card">
+          <h3>Ticket and Lifecycle Safety</h3>
+          <p>The FastAPI adapter acquires a per-ticket execution semaphore before graph work. New messages are rejected after resolution, while human review is pending, or while another run is active. Lifecycle mutations use the same lock, and execution is released from a concurrent-future callback only after the worker thread actually exits, including disconnects.</p>
+        </div>
+        <div class="card">
+          <h3>Honest Recovery and Review</h3>
+          <p>The shared controller retries the real failed action, deduplicates overlapping reloads, and reconciles from authoritative snapshots before allowing another attempt. During human review, the composer is disabled and silent polling unlocks after approval or rejection. Supervisor notes remain in the ticket registry rather than graph state.</p>
+        </div>
+      </div>
+    </div>
+
+    <!-- ============================================================ -->
+    <!-- SECTION 9: Infrastructure and Deployment -->
     <!-- ============================================================ -->
     <div class="section">
       <div class="section-header">
@@ -797,11 +854,11 @@ graph TD
         AZ["azure.yaml azd-init template"]
         ENV[".env API keys"]
         MOD["config/models.yaml 6 judge models"]
-        KB["kb.json 1,137 QA pairs"]
+        KB["kb.json 142 cleaned QA pairs"]
     end
 
     subgraph External["External Services"]
-        DS["OpenCode Zen API DeepSeek V4 Flash"]
+        DS["Google Gemini API - Gemini 3.5 Flash-Lite"]
         PC["Pinecone Serverless vector DB"]
     end
 
@@ -941,7 +998,8 @@ graph TD
     end
 
     subgraph Run["Run Application"]
-        R1["streamlit run streamlit_app.py opens Customer Portal + Dashboard"]
+        R1["streamlit run streamlit_app.py opens legacy Customer Portal + Dashboard"]
+        R2["uvicorn api_server:app --port 8000 + npm --prefix frontend run dev opens SupportOS on 3000"]
     end
 
     subgraph EvalSuite["Evaluation Suite"]
@@ -958,6 +1016,7 @@ graph TD
     end
 
     S1 --> R1
+    S1 --> R2
     S2 --> R1
     S3 --> R1
     R1 -.-> EvalSuite
@@ -967,17 +1026,31 @@ graph TD
 </div>
       </div>
 
-      <div class="card">
-        <h3>Quick Start</h3>
+      <div class="split-2">
+        <div class="card">
+          <h3>Quick Start</h3>
         <div class="cli-block">
           <span class="comment"># Prerequisites:</span><br>
           pip install -r requirements.txt<br>
           python -m spacy download en_core_web_lg<br><br>
           <span class="comment"># Set API keys in .env:</span><br>
-          # ZEN_API_KEY=your_key<br>
+          # GOOGLE_API_KEY=your_key<br>
           # PINECONE_API_KEY=your_key<br><br>
           <span class="comment"># Run the app:</span><br>
           streamlit run streamlit_app.py
+        </div>
+        <div class="card">
+          <h3>SupportOS Next.js + API</h3>
+          <div class="cli-block">
+            <span class="comment"># API (one process for in-memory state):</span><br>
+            uvicorn api_server:app --reload --port 8000<br><br>
+            <span class="comment"># Frontend:</span><br>
+            npm --prefix frontend install<br>
+            npm --prefix frontend run dev<br><br>
+            <span class="comment"># Browser/API origins (exact):</span><br>
+            NEXT_PUBLIC_API_URL=http://localhost:8000<br>
+            SUPPORTAI_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000
+          </div>
         </div>
       </div>
     </div>
@@ -987,7 +1060,7 @@ graph TD
   <div class="footer">
     SupportAI Core - Architecture Visual Document<br>
     Generated from codebase at <span style="color:#60a5fa;">/root/langchain-langgraph-apps/Advanced_apps/SupportAI_Core</span><br>
-    10 LangGraph Nodes | 640 Guardrail Tests | 1,137 KB Entries | DeepSeek V4 Flash
+    10 LangGraph Nodes | 640 Guardrail Tests | 142 Cleaned KB Entries | Gemini 3.5 Flash-Lite
   </div>
 
   <script>

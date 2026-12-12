@@ -20,10 +20,12 @@
 
 ```
 SupportAI_Core/
-├── main.py                        # Active LangGraph state machine (10 nodes, DeepSeek V4 Flash)
-├── streamlit_app.py               # Dual-view UI (Customer Portal + Supervisor Dashboard)
+├── main.py                        # Active LangGraph state machine (10 nodes, Gemini 3.5 Flash-Lite)
+├── streamlit_app.py               # Legacy dual-view UI (Customer Portal + Supervisor Dashboard)
 ├── logger.py                      # SQLite + JSONL dual persistence for ticket logging
-├── kb.json                        # Knowledge base (1137 QA pairs for RAG retrieval)
+├── kb.json                        # Knowledge base (142 QA pairs; template placeholders cleaned)
+├── support_api/                   # FastAPI adapter, ticket registry, SSE bridge, and safety/lifecycle helpers
+├── frontend/                      # Next.js Customer Studio + Operations dashboard (Playwright/Vitest tests)
 ├── requirements.txt               # Python dependencies
 ├── Dockerfile                     # Container build
 ├── .dockerignore
@@ -89,9 +91,9 @@ graph TD
     PII["🕵️ PII Masking<br/>(Presidio + SpaCy)"]:::security
     Summarize["📝 Summarize<br/>(History Compression)"]:::agent
     Triage["👮 Triage Agent<br/>(Structured Routing)"]
-    Tech["🛠️ Technical Node<br/>(RAG + Rerank)"]
+    Tech["🛠️ Technical Node<br/>(RAG + transfer_to_human)"]
     Inquiry["ℹ️ Inquiry Node<br/>(RAG + Rerank)"]
-    Finance["⚠️ Refund Node<br/>(Policy Engine)"]
+    Finance["⚠️ Refund Node<br/>(Policy Engine + single confirmation)"]
     OffTopic["🚫 Off-Topic Handler<br/>(Default Message)"]
     Human["👤 Human Review<br/>(HITL Interrupt)"]
     Respond["💬 Response Node"]
@@ -133,7 +135,8 @@ graph TD
     RR -.->|top_n: 3| Inquiry
     
     %% Transitions
-    Tech --> Respond
+    Tech -- "Normal answer" --> Respond
+    Tech -- "transfer_to_human" --> Finance
     Inquiry --> Respond
     OffTopic --> Respond
     Finance -- "Policy Check" --> Human
@@ -183,7 +186,7 @@ To ensure maximum operational efficiency, the system implements **Strict Domain 
 *   **Model Integrity**: Protects the system from being used as a generic, unbilled assistant, preserving its role as a dedicated enterprise support tool.
 
 ### 4. **Advanced RAG with FlashRank Reranking**
-Retrieval noise is minimized via a **Cross-Encoder Reranker** (`ms-marco-MiniLM-L-12-v2`). The pipeline fetches the top 10 matches from **Pinecone Serverless** and re-scores them to pass only the top 3 most relevant context snippets to the agents, significantly reducing hallucinations.
+Retrieval noise is minimized via a **Cross-Encoder Reranker** (`ms-marco-MiniLM-L-12-v2`). The pipeline fetches the top 10 matches from **Pinecone Serverless** and re-scores them to pass only the top 3 most relevant context snippets to the agents, significantly reducing hallucinations. The knowledge base uses **BAAI/bge-base-en-v1.5** (768-dimensional embeddings) and is stored in the `support-kb-bge-base-768-v2` index. Its 142 support documents were also cleaned of template placeholders so answers no longer leak `{{...}}` markers into customer-facing text.
 
 ### 5. **Dual View Feedback & Real-Time Monitoring**
 The system implements supports live monitoring by the agent supervisors and collects feeback from both the Customer and the agent supervisor (or operator).
@@ -193,10 +196,10 @@ The system implements supports live monitoring by the agent supervisors and coll
 *   **Dataset Generation**: All trajectories, metadata, and feedback are archived in **JSONL (Bitext format)**, which is essential for immediate bug fixing and creating high-quality, ground-truth datasets for future **Model Fine-Tuning**.      
 
 ### 6. **Human-in-the-Loop (HITL) Orchestration**
-Critical operations (e.g., Refunds > ₹1000) trigger an **Interrupt Pattern**. Graph execution is paused, state is persisted, and a human agent must authorize the transaction through the **Executive Dashboard**.
+Critical operations trigger an **Interrupt Pattern**. Graph execution is paused, state is persisted, and a human agent must authorize the transaction through the **Executive Dashboard**. Refund requests with a missing amount or an amount above ₹1,000 require approval; smaller amounts can auto-approve with one confirmation message. A technical agent can also call `transfer_to_human(reason)` when it cannot safely resolve an issue, and the customer can explicitly request a human handoff. Approval or rejection resumes the same graph thread, with Customer Studio polling silently until the decision arrives.
 
 ### 7. **Enhanced Customer Satisfaction**
-To maintain high customer satisfaction (CSAT), system proactively decides when to give control to human to maintain user satisfaction. If a query remains unresolved after a 4-message threshold, the system automatically offers a **Graceful Escalation** to a human representative, preventing user frustration and ensuring service recovery. In addition to that, the agent considers human feedback as precious and human feeback from both the Customer and agent supervisor (or operator).
+To maintain high customer satisfaction (CSAT), the system proactively decides when to give control to a human. Repeated unresolved turns can suggest escalation after four human messages, while the manual **Talk to a human representative** action appears after eight serialized messages. The review state is a temporary hold, not a resolution; customers can continue or explicitly resolve afterward. In addition, the agent treats feedback from both the customer and the supervisor as precious.
 
 ### 8. **Two-Layer On Evaluation: Prompt Security (640 Tests) + LLM-as-a-Judge (LangSmith)**
 The system underwent two evaluation phases. 
@@ -275,15 +278,26 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 | **Privacy/Security** | Microsoft Presidio / SpaCy | NER-based PII masking & URL blocking |
 | **Vector DB** | Pinecone Serverless | Production-grade retrieval |
 | **Reranking** | FlashRank | Cross-encoder precision |
-| **Frontend** | Streamlit | Dual-view UI (Customer/Admin) |
-| **Embeddings** | Qwen-3 Embedding (0.6B) | High-dimensional semantic mapping |
+| **Frontend** | Next.js 16 + Streamlit | SupportOS Customer Studio/Operations + legacy dual-view UI |
+| **Transport** | FastAPI + server-sent events | Thin API adapter with bounded async streaming and lifecycle guards |
+| **Agent Model** | Gemini 3.5 Flash-Lite | Google OpenAI-compatible chat completions API |
+| **Embeddings** | BAAI/bge-base-en-v1.5 (768-dim) | CPU-based semantic mapping for Pinecone retrieval |
 | **Evaluation** | DeepSeek V4 Flash (LLM-as-a-Judge) | LangSmith-powered quality scoring |
 
 ---
 
 ## 🖥️ SupportOS Next.js Interface
 
-The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once; `main.py` and the legacy Streamlit app remain unchanged.
+The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once. The legacy Streamlit entry point is preserved; `main.py` retains the graph architecture and now uses **Gemini 3.5 Flash-Lite through Google's OpenAI-compatible endpoint** for model calls.
+
+### Reliability and lifecycle hardening
+
+- **Per-ticket execution control:** A bounded per-ticket semaphore prevents overlapping graph runs and lifecycle mutations. Resolved, pending-review, and already-running tickets reject new messages with safe `409` responses; different tickets still run independently.
+- **Human review without lost interrupts:** Manual handoff enters the actual `human_review` interrupt. Supervisor notes are stored as registry presentation metadata rather than mutating an interrupted graph thread, preserving the approval workflow.
+- **Validated streaming and disconnect cleanup:** The API validates event shapes, handles malformed/truncated streams, and releases execution only after the producer thread exits. LangGraph `__interrupt__` entries are filtered out of frontend node events so pending holds render correctly.
+- **Retry with authoritative reconciliation:** Ticket creation and lifecycle failures retry the actual action. If a snapshot shows a request was accepted, the client reloads state rather than restoring duplicate prompts or retrying committed feedback.
+- **Browser-extension and network resilience:** Known extension attributes are removed before hydration, and creation failures no longer become unhandled promise rejections. Ticket creation and New conversation flows retain visible, actionable errors.
+- **Lifecycle-aware UI:** During review, the composer and conflicting actions are disabled. Customer Studio polls every three seconds only while approval is pending, so a supervisor’s decision unlocks the conversation without a manual refresh.
 
 ### Run the API
 
@@ -319,7 +333,7 @@ NEXT_PUBLIC_API_URL=http://localhost:8000 npm --prefix frontend run dev
 SUPPORTAI_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 uvicorn api_server:app --reload --port 8000
 ```
 
-**State limitation:** the graph uses in-memory `MemorySaver` and the ticket registry is also in-memory. Use one API process and expect ticket state to be lost on restart. This interface does not add production authentication or multi-replica session support.
+**State limitation:** the graph uses in-memory `MemorySaver` and the ticket registry (resolution/feedback status and supervisor notes) is also in-memory. Use one API process and expect ticket state to be lost on restart. This interface does not add production authentication or multi-replica session support.
 
 ### Verify SupportOS
 
