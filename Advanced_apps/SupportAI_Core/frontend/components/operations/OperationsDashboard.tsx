@@ -3,12 +3,13 @@
 import { AlertTriangle, MessageSquare } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 
 import { AppHeader } from "@/components/brand/AppHeader";
 import { AgentRoute } from "@/components/orchestration/AgentRoute";
 import { TicketIntelligence } from "@/components/orchestration/TicketIntelligence";
 import { useTicketController } from "@/hooks/useTicketController";
+import { getStoredSupervisorToken, storeSupervisorToken } from "@/lib/api";
 
 import { NotesPanel } from "./NotesPanel";
 import { RawStateDisclosure } from "./RawStateDisclosure";
@@ -18,6 +19,11 @@ import { TranscriptPanel } from "./TranscriptPanel";
 export function OperationsDashboard({ initialTicketId = null }: { initialTicketId?: string | null }) {
   const router = useRouter();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [supervisorToken, setSupervisorToken] = useState("");
+  const [hasSupervisorToken, setHasSupervisorToken] = useState(
+    () => getStoredSupervisorToken() !== null,
+  );
+  const [tokenVersion, setTokenVersion] = useState(0);
   const controller = useTicketController({
     initialTicketId,
     autoCreate: false,
@@ -35,6 +41,14 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
     saveNotes,
     review,
   } = controller;
+
+  function submitSupervisorToken(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    storeSupervisorToken(supervisorToken);
+    setHasSupervisorToken(getStoredSupervisorToken() !== null);
+    setTokenVersion((version) => version + 1);
+    setSupervisorToken("");
+  }
 
   async function startConversation() {
     setActionError(null);
@@ -111,7 +125,28 @@ export function OperationsDashboard({ initialTicketId = null }: { initialTicketI
                 />
               )}
               <AgentRoute nodeStates={run.nodeStates} activeLabel={run.activeLabel} compact />
-              <RawStateDisclosure key={ticketId} ticketId={ticketId} />
+              <form className="notes-panel notes-content" onSubmit={submitSupervisorToken}>
+                <label htmlFor="supervisor-token">Supervisor token</label>
+                <input
+                  id="supervisor-token"
+                  type="password"
+                  value={supervisorToken}
+                  onChange={(event) => setSupervisorToken(event.target.value)}
+                  autoComplete="off"
+                />
+                <button className="secondary-action" type="submit">
+                  Use token
+                </button>
+                <p className="save-confirmation" role="status">
+                  {hasSupervisorToken
+                    ? "Supervisor token saved."
+                    : "No supervisor token saved."}
+                </p>
+              </form>
+              <RawStateDisclosure
+                key={`${ticketId}:${tokenVersion}`}
+                ticketId={ticketId}
+              />
             </div>
           </div>
         </main>

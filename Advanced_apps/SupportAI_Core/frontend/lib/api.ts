@@ -10,6 +10,35 @@ const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:8000").rep
   "",
 );
 
+export const SUPERVISOR_TOKEN_STORAGE_KEY = "supportos.supervisorToken";
+
+export function getStoredSupervisorToken(): string | null {
+  if (typeof window === "undefined") {
+    return null;
+  }
+  try {
+    return window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY) || null;
+  } catch {
+    return null;
+  }
+}
+
+export function storeSupervisorToken(token: string): void {
+  if (typeof window === "undefined") {
+    return;
+  }
+  try {
+    const value = token.trim();
+    if (value) {
+      window.sessionStorage.setItem(SUPERVISOR_TOKEN_STORAGE_KEY, value);
+    } else {
+      window.sessionStorage.removeItem(SUPERVISOR_TOKEN_STORAGE_KEY);
+    }
+  } catch {
+    // Storage may be unavailable; supervisor calls then fail closed server-side.
+  }
+}
+
 export class ApiClientError extends Error {
   constructor(
     public readonly status: number,
@@ -46,14 +75,36 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   return (await response.json()) as T;
 }
 
-function get<T>(path: string): Promise<T> {
-  return request<T>(path, { method: "GET" });
+interface SupervisorRequestOptions {
+  supervisor?: boolean;
 }
 
-function post<T>(path: string, body?: unknown): Promise<T> {
+function supervisorHeaders(
+  options?: SupervisorRequestOptions,
+): Record<string, string> {
+  if (!options?.supervisor) {
+    return {};
+  }
+  const token = getStoredSupervisorToken();
+  return token ? { Authorization: `Bearer ${token}` } : {};
+}
+
+function get<T>(path: string, options?: SupervisorRequestOptions): Promise<T> {
+  const headers = supervisorHeaders(options);
+  return request<T>(path, {
+    method: "GET",
+    ...(Object.keys(headers).length > 0 ? { headers } : {}),
+  });
+}
+
+function post<T>(
+  path: string,
+  body?: unknown,
+  options?: SupervisorRequestOptions,
+): Promise<T> {
   return request<T>(path, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { "Content-Type": "application/json", ...supervisorHeaders(options) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) }),
   });
 }
@@ -113,6 +164,7 @@ export function saveNotes(ticketId: string, notes: string): Promise<TicketSnapsh
   return post<TicketSnapshot>(
     `/api/tickets/${encodeURIComponent(ticketId)}/supervisor-notes`,
     { notes },
+    { supervisor: true },
   );
 }
 
@@ -121,14 +173,19 @@ export function reviewTicket(
   approved: boolean,
   comment: string,
 ): Promise<TicketSnapshot> {
-  return post<TicketSnapshot>(`/api/tickets/${encodeURIComponent(ticketId)}/review`, {
-    approved,
-    comment,
-  });
+  return post<TicketSnapshot>(
+    `/api/tickets/${encodeURIComponent(ticketId)}/review`,
+    {
+      approved,
+      comment,
+    },
+    { supervisor: true },
+  );
 }
 
 export function getRawState(ticketId: string): Promise<Record<string, unknown>> {
   return get<Record<string, unknown>>(
     `/api/tickets/${encodeURIComponent(ticketId)}/raw-state`,
+    { supervisor: true },
   );
 }

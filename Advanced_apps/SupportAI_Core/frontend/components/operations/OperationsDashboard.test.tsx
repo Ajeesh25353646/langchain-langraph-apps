@@ -2,7 +2,7 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getRawState } from "@/lib/api";
+import { SUPERVISOR_TOKEN_STORAGE_KEY, getRawState } from "@/lib/api";
 import { createInitialRunState } from "@/hooks/runReducer";
 import { useTicketController } from "@/hooks/useTicketController";
 import { makeMessages, makeSnapshot } from "@/tests/fixtures";
@@ -60,6 +60,8 @@ function controller(
 
 beforeEach(() => {
   vi.clearAllMocks();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
   vi.mocked(getRawState).mockResolvedValue({ intent: "refund" });
 });
 
@@ -224,6 +226,41 @@ describe("OperationsDashboard", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "A conversation could not be started. Please try again.",
     );
+  });
+
+  it("stores an Operations supervisor token in sessionStorage and refetches raw state", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useTicketController).mockReturnValue(controller());
+    render(<OperationsDashboard />);
+
+    expect(screen.getByText("No supervisor token saved.")).toBeInTheDocument();
+    expect(getRawState).not.toHaveBeenCalled();
+
+    await user.click(screen.getByText("Raw state"));
+    await waitFor(() => expect(getRawState).toHaveBeenCalledOnce());
+    expect(screen.getByText(/"intent": "refund"/)).toBeInTheDocument();
+
+    const tokenInput = screen.getByLabelText("Supervisor token");
+    expect(tokenInput).toHaveAttribute("type", "password");
+    await user.type(tokenInput, "supervisor-secret");
+    await user.click(screen.getByRole("button", { name: "Use token" }));
+
+    expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBe(
+      "supervisor-secret",
+    );
+    expect(window.localStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(window.location.href).not.toContain("supervisor-secret");
+    expect(window.location.search).not.toContain("supervisor-secret");
+    expect(screen.getByText("Supervisor token saved.")).toBeInTheDocument();
+    expect(tokenInput).toHaveValue("");
+    expect(document.body.textContent).not.toContain("supervisor-secret");
+
+    // The token-version bump remounts the disclosure, so opening it again
+    // refetches raw state instead of reusing the pre-token response.
+    expect(screen.queryByText(/"intent": "refund"/)).not.toBeInTheDocument();
+    await user.click(screen.getByText("Raw state"));
+    await waitFor(() => expect(getRawState).toHaveBeenCalledTimes(2));
+    expect(screen.getByText(/"intent": "refund"/)).toBeInTheDocument();
   });
 
   it("discards raw state returned for the previous ticket", async () => {
