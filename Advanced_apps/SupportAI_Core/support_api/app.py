@@ -6,6 +6,7 @@ import concurrent.futures
 import hmac
 import logging
 import os
+import re
 import threading
 from collections.abc import Callable, Iterator
 from typing import Any
@@ -42,6 +43,13 @@ def _origins(configured: list[str] | None) -> list[str]:
     return DEFAULT_ORIGINS.copy()
 
 
+def _origin_regex(configured: str | None) -> str | None:
+    pattern = configured if configured is not None else os.environ.get("SUPPORTAI_CORS_ORIGIN_REGEX")
+    if pattern is None or not pattern.strip():
+        return None
+    return re.compile(pattern.strip()).pattern
+
+
 def _resolve_max_concurrent_runs(configured: int | None) -> int:
     if configured is not None:
         return configured
@@ -62,6 +70,7 @@ def create_app(
     registry: TicketRegistry | None = None,
     supervisor_token: str | None = None,
     max_concurrent_runs: int | None = None,
+    cors_origin_regex: str | None = None,
 ) -> FastAPI:
     """Build an isolated API around one supplied graph instance."""
 
@@ -78,6 +87,7 @@ def create_app(
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_origins(allowed_origins),
+        allow_origin_regex=_origin_regex(cors_origin_regex),
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["Content-Type", "Authorization"],

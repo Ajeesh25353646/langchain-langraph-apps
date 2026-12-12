@@ -107,3 +107,27 @@ def test_cors_allows_only_configured_origins() -> None:
 
     assert allowed.headers["access-control-allow-origin"] == "http://localhost:3000"
     assert "access-control-allow-origin" not in rejected.headers
+
+
+def test_cors_origin_regex_allows_matching_preview_origins_only() -> None:
+    app = create_app(
+        FakeGraph(state=make_state({})),
+        lambda state, ticket_id: None,
+        allowed_origins=[],
+        cors_origin_regex=r"https://supportos-[a-z0-9]+-support-core-ai\.vercel\.app",
+    )
+    client = TestClient(app)
+
+    allowed = client.get(
+        "/api/health",
+        headers={"Origin": "https://supportos-abc123-support-core-ai.vercel.app"},
+    )
+    rejected = client.get(
+        "/api/health",
+        headers={"Origin": "https://supportos-abc123-evil.vercel.app"},
+    )
+
+    assert allowed.headers["access-control-allow-origin"] == (
+        "https://supportos-abc123-support-core-ai.vercel.app"
+    )
+    assert "access-control-allow-origin" not in rejected.headers
