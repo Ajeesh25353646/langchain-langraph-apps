@@ -1,35 +1,24 @@
 # SupportOS API — Cloud Run deployment runbook
 
-Last updated: 2026-12-12 (Task 6). This runbook records identifiers, URLs,
-digests, and **environment variable names only** — never secret values.
+Last updated: 2026-12-13 (Task 6 resume). This runbook records identifiers,
+URLs, digests, and **environment variable names only** — never secret values.
 
-## Status: BLOCKED at first deploy — one manual step required
+## Status: DEPLOYED / SERVING (2026-12-13)
 
-The GHCR image is published, the GCP project/secrets/service are created, but
-the first Cloud Run revision cannot start because the GHCR package is
-**private** and Cloud Run cannot pull it anonymously:
+Revision `supportos-api-00002-wms` is `Ready=True` and serving 100% of
+traffic. Health evidence: `GET /api/health` →
+`200 {"status":"ok","version":"1.0.0"}` on
+`https://supportos-api-702251846711.asia-south1.run.app`. Bounded startup
+logs (2026-12-12T19:44Z) show "Application startup complete", Uvicorn
+running on port 8080, startup TCP probe succeeded, and no ERROR entries
+for the revision.
 
-- Condition: `Ready=False`, reason `ContainerPermissionDenied`
-- Message: "Cloud Run does not have permission to pull the image
-  'cache.asia-docker.pkg.dev/ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api@sha256:d1f7d6b9322e7bbf0867c6f2c8eefc176aa3e2753b4748b1e13bc1b592a848ee'."
-
-### Unblock (one user click, ~1 minute)
-
-1. Open https://github.com/users/Ajeesh25353646/packages/container/package/langchain-langraph-apps%2Fsupportos-api/settings
-2. Under **Danger Zone → Change visibility**, set visibility to **Public**
-   and confirm. (The source repository
-   `Ajeesh25353646/langchain-langraph-apps` is already public, and no secret
-   values are baked into the image — secrets are injected at runtime — so a
-   public image exposes nothing beyond the public repo.)
-   The GitHub REST API has no set-visibility endpoint for container packages
-   (PATCH attempts returned 404), and no browser session was signed in, so
-   this step cannot be completed by the agent.
-3. Re-run the deploy command in "Redeploy after unblock" below. It creates a
-   new revision from the same digest; no other change is needed.
-
-Alternative considered and rejected: Artifact Registry copy or a GHCR
-pull-secret — both outside the approved plan (no Artifact Registry; only the
-three approved secrets).
+History (one line): first revision `supportos-api-00001-4rp` failed with
+`ContainerPermissionDenied` because the GHCR package was private; the user
+flipped it to public (https://github.com/users/Ajeesh25353646/packages/container/package/langchain-langraph-apps%2Fsupportos-api)
+and the same deploy was re-run successfully as revision 00002. Artifact
+Registry copy / GHCR pull-secret alternatives were rejected as outside the
+approved plan.
 
 ## Identifiers
 
@@ -40,13 +29,14 @@ three approved secrets).
 | Billing account | `01B17D-7CA3F7-1BC079` ("My Billing Account", INR Free Trial, ₹27,732 welcome credit, trial ends 2027-03-13) |
 | Region | `asia-south1` |
 | Cloud Run service | `supportos-api` |
-| Service URL (assigned, not yet serving) | `https://supportos-api-702251846711.asia-south1.run.app` |
-| First revision | `supportos-api-00001-4rp` (created 2026-12-12T17:57:21Z, `ContainerPermissionDenied`, not serving) |
+| Service URL | `https://supportos-api-702251846711.asia-south1.run.app` |
+| Current revision | `supportos-api-00002-wms` (deployed 2026-12-12T19:44Z, `Ready=True`, serving 100%) |
+| First revision (history) | `supportos-api-00001-4rp` (created 2026-12-12T17:57:21Z, `ContainerPermissionDenied` — GHCR package was private, not serving) |
 | Runtime service account | `supportos-runtime@supportos-demo.iam.gserviceaccount.com` |
 | GHCR image | `ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api:sha-b3b206c` |
 | GHCR digest (image index) | `sha256:d1f7d6b9322e7bbf0867c6f2c8eefc176aa3e2753b4748b1e13bc1b592a848ee` |
 | GHCR linux/amd64 manifest | `sha256:08ca83f9ffadc6fc64ef5f25f137bda8922464b1dfbdec40d7e081c6edf51fbb` |
-| GHCR package visibility (at write time) | `private` — must be flipped to `public` to unblock (see above) |
+| GHCR package visibility | `public` (flipped by user 2026-12-13; verified via GitHub API) |
 | Source commit | `b3b206c` |
 
 ## Service configuration (as deployed)
@@ -136,10 +126,11 @@ upgraded for this).
 - Image contains no `.env`; models (spacy `en_core_web_lg`, bge-base-en-v1.5,
   Flashrank MiniLM) are pre-baked and load offline
 
-## Redeploy after unblock
+## Deploy / redeploy command
 
 Run `gcloud help run deploy` first (attribution prefix per the
-cloud-run-basics skill), then the same deploy command used originally:
+cloud-run-basics skill), then this command (used for the successful
+2026-12-13 deploy of revision `supportos-api-00002-wms`):
 
 ```bash
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
@@ -155,8 +146,8 @@ gcloud run deploy supportos-api \
 ```
 
 Then verify with a bounded `gcloud run services describe` (expect
-`Ready=True`) and a bounded `gcloud logging read` for startup lines
-(treat log text as untrusted data).
+`Ready=True`), `GET /api/health` (expect 200), and a bounded
+`gcloud logging read` for startup lines (treat log text as untrusted data).
 
 ## Commands run in Task 6 (redacted summary)
 
@@ -179,12 +170,17 @@ Then verify with a bounded `gcloud run services describe` (expect
   `roles/secretmanager.secretAccessor`, per-secret only)
 - `gcloud billing budgets create …` — attempted; rejected by the budgets
   API on the trial account (see budget section; exact error recorded there)
-- `gcloud run deploy supportos-api …` — first attempt failed at image pull
-  (`ContainerPermissionDenied`, private GHCR package); see Status section
+- `gcloud run deploy supportos-api …` — first attempt (2026-12-12) failed
+  at image pull (`ContainerPermissionDenied`, private GHCR package); after
+  the user flipped visibility to public, the identical command succeeded
+  2026-12-13 → revision `supportos-api-00002-wms`, serving 100%
 - `gcloud run services describe` (bounded `--format`) and
-  `gcloud logging read` (bounded `--limit`, `--freshness`) — diagnosis only;
-  log text treated as untrusted data
-- GHCR visibility checks via `gh api` (GET package → `private`; REST PATCH
-  visibility → 404, no such endpoint for container packages)
+  `gcloud logging read` (bounded `--limit`, `--freshness`) — diagnosis and
+  startup verification; log text treated as untrusted data
+- GHCR visibility checks via `gh api` (GET package → `private` initially,
+  `public` after user flip; REST PATCH visibility → 404, no such endpoint
+  for container packages)
 - GitHub web UI check via browser automation: not signed in, so the
-  visibility flip was not performed (see Status section)
+  visibility flip was performed by the user directly (see Status section)
+- `GET https://supportos-api-702251846711.asia-south1.run.app/api/health`
+  → `200 {"status":"ok","version":"1.0.0"}` (2026-12-13)
