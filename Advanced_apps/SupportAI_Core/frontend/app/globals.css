@@ -350,6 +350,16 @@ svg { display: block; }
   .ticket-actions { flex-direction: column; }
   .empty-operations { min-height: calc(100vh - 152px); }
 }
+@media (max-height: 900px) and (min-width: 700px) {
+  .studio { padding-top: 28px; }
+  .hero-title { font-size: clamp(38px, 4vw, 54px); margin-bottom: 14px; }
+  .hero-description { font-size: 17px; }
+  .prompt-section { margin-top: 24px; }
+  .prompt-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .prompt-card { min-height: 104px; padding: 14px; }
+  .prompt-icon { margin-bottom: 8px; }
+  .composer { padding-top: 18px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     scroll-behavior: auto !important;
