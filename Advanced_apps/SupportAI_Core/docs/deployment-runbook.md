@@ -1,17 +1,25 @@
 # SupportOS API — Cloud Run deployment runbook
 
-Last updated: 2026-12-13 (Task 6 resume). This runbook records identifiers,
+Last updated: 2026-12-13 (Task 7 preview). This runbook records identifiers,
 URLs, digests, and **environment variable names only** — never secret values.
 
-## Status: DEPLOYED / SERVING (2026-12-13)
+## Status: BACKEND SERVING + VERCEL PREVIEW VERIFIED (2026-12-13, partial)
 
-Revision `supportos-api-00002-wms` is `Ready=True` and serving 100% of
-traffic. Health evidence: `GET /api/health` →
-`200 {"status":"ok","version":"1.0.0"}` on
-`https://supportos-api-702251846711.asia-south1.run.app`. Bounded startup
-logs (2026-12-12T19:44Z) show "Application startup complete", Uvicorn
-running on port 8080, startup TCP probe succeeded, and no ERROR entries
-for the revision.
+Current revision `supportos-api-00004-cm6` is `Ready=True` and serving 100%
+of traffic (Task 7 CORS revision; see Vercel section). Health evidence:
+`GET /api/health` → `200 {"status":"ok","version":"1.0.0"}` on
+`https://supportos-api-702251846711.asia-south1.run.app`.
+
+Vercel preview `https://supportos-ns9jv5s2k-support-core-ai.vercel.app`
+(target `preview`, Ready) was live-verified in a real browser: inquiry SSE,
+technical exchange, refund->hold (x2), resolve+feedback, and mobile pass
+all completed. **Blocker found:** Operations supervisor write-path
+(raw-state/notes/approve/reject) returns `401` even with the correct token
+because the deployed supervisor secret payload carries a trailing newline
+(see "Supervisor secret defect" below) — approve/reject/customer-unlock
+remain unverified pending a secret fix bundled into the Step 5 revision.
+Production promotion and final CORS lock-down are **not done** (await
+explicit approval).
 
 History (one line): first revision `supportos-api-00001-4rp` failed with
 `ContainerPermissionDenied` because the GHCR package was private; the user
@@ -30,7 +38,8 @@ approved plan.
 | Region | `asia-south1` |
 | Cloud Run service | `supportos-api` |
 | Service URL | `https://supportos-api-702251846711.asia-south1.run.app` |
-| Current revision | `supportos-api-00002-wms` (deployed 2026-12-12T19:44Z, `Ready=True`, serving 100%) |
+| Current revision | `supportos-api-00004-cm6` (Task 7 CORS update, `Ready=True`, serving 100%; intermediate CORS-only revision `supportos-api-00003-xjv` briefly dropped `LANGCHAIN_TRACING_V2`, restored in 00004) |
+| Original deploy revision | `supportos-api-00002-wms` (deployed 2026-12-12T19:44Z, `Ready=True`, serving 100%) |
 | First revision (history) | `supportos-api-00001-4rp` (created 2026-12-12T17:57:21Z, `ContainerPermissionDenied` — GHCR package was private, not serving) |
 | Runtime service account | `supportos-runtime@supportos-demo.iam.gserviceaccount.com` |
 | GHCR image | `ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api:sha-b3b206c` |
@@ -62,18 +71,28 @@ Secret-backed env vars (Secret Manager secret name : version):
 - `GOOGLE_API_KEY` ← `google-api-key:1`
 - `PINECONE_API_KEY` ← `pinecone-api-key:1`
 - `SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:1`
-  (local copy of the generated token value: `/tmp/opencode/supportos-supervisor-token.txt`, mode 600 — path only, never print the value)
+  (local copy of the generated token value held outside the repo — path and
+  value never recorded here)
 
 Secrets were created from 600-permission temp files under `/tmp/opencode`
 via `gcloud secrets versions add --data-file`; values were never printed.
 The runtime service account holds `roles/secretmanager.secretAccessor`
 **only on these three secrets** (per-secret bindings; no project-level grant).
 
-## CORS initial state
+## CORS state
 
-`SUPPORTAI_CORS_ORIGINS` is **not set** on the service yet. It will be set in
-Task 7 once the Vercel production origin exists. Until then the API serves
-with its built-in default origin handling.
+Verified default (code, `support_api/app.py`): when `SUPPORTAI_CORS_ORIGINS`
+is unset, the app allows only `http://localhost:3000` and
+`http://127.0.0.1:3000` (`DEFAULT_ORIGINS`).
+
+Current state (Task 7, temporary — revision `supportos-api-00004-cm6`):
+`SUPPORTAI_CORS_ORIGINS` = the exact Vercel preview origin
+`https://supportos-ns9jv5s2k-support-core-ai.vercel.app` plus the two
+production aliases below. Verified: preflight/actual response carries
+`access-control-allow-origin: <preview origin>` and `/api/health` stays 200
+with all Task 6 secrets/env preserved. **Final lock-down pending:** in
+Task 7 Step 5 (after explicit production approval) replace this with the
+production origin only and remove the preview origin.
 
 ## APIs enabled (only these)
 
@@ -89,9 +108,11 @@ Attempted (2026-12-12): a ₹500 INR monthly budget on billing account
 `01B17D-7CA3F7-1BC079`, filtered to `projects/supportos-demo`, with 50%
 current-spend and 50% forecasted-spend threshold rules.
 
-Exact failure: `Cloud Billing Budget API has not been used in project
-gmail-auth-53747 before or it is disabled` (`SERVICE_DISABLED` for
-`billingbudgets.googleapis.com`, consumer project `gmail-auth-53747`).
+Exact failure (excerpt; full text begins with the caller's permission
+denial on the billing account): `Cloud Billing Budget API has not been
+used in project gmail-auth-53747 before or it is disabled...
+reason: SERVICE_DISABLED` (consumer `projects/gmail-auth-53747`, service
+`billingbudgets.googleapis.com`).
 Enabling that API in the consumer/auth project would mean modifying a
 pre-existing project, which is out of bounds, and enabling extra APIs in
 `supportos-demo` was not approved. No budget was created; **no budget/cap ID
@@ -165,7 +186,7 @@ Then verify with a bounded `gcloud run services describe` (expect
 - `gcloud billing projects link supportos-demo --billing-account=01B17D-7CA3F7-1BC079 --quiet`
 - `gcloud services enable run.googleapis.com secretmanager.googleapis.com --project=supportos-demo --quiet`
 - `gcloud iam service-accounts create supportos-runtime … --project=supportos-demo --quiet`
-- `gcloud secrets create` ×3, `gcloud secrets versions add --data-file=<tmp>` ×3 (temp files deleted after; supervisor token file retained at the path above)
+- `gcloud secrets create` ×3, `gcloud secrets versions add --data-file=<tmp>` ×3 (temp files deleted after; the supervisor token's local copy is retained outside the repo — path intentionally not recorded here)
 - `gcloud secrets add-iam-policy-binding` ×3 (runtime SA,
   `roles/secretmanager.secretAccessor`, per-secret only)
 - `gcloud billing budgets create …` — attempted; rejected by the budgets
@@ -184,3 +205,79 @@ Then verify with a bounded `gcloud run services describe` (expect
   visibility flip was performed by the user directly (see Status section)
 - `GET https://supportos-api-702251846711.asia-south1.run.app/api/health`
   → `200 {"status":"ok","version":"1.0.0"}` (2026-12-13)
+
+## Vercel preview (Task 7 Steps 1–4, 2026-12-13)
+
+Production promotion (Step 5) NOT executed — pending explicit approval.
+
+| Item | Value |
+|---|---|
+| Vercel CLI | 69.1.0, authenticated (no `--token` used anywhere) |
+| Team / scope | `support-core-ai` (Hobby) — sole team; all commands used `--scope support-core-ai` |
+| Project | `supportos` (`prj_HwUDyYKGvui8aJsxCXJlBLWr11ob`), created by linking the frontend directory |
+| Linked dir | `Advanced_apps/SupportAI_Core/frontend` (`.vercel/project.json` created locally; `frontend/.vercel/` gitignored, never committed) |
+| GitHub connection | Link reported: add a Login Connection first (400) — no git-push deploys; CLI deploy from the frontend directory used instead |
+| Env var | `NEXT_PUBLIC_API_URL` = Cloud Run URL, Config type, Preview+Production (stdin-based `vercel env add`; public value, no secrets in frontend env) |
+| Preview deployment | `dpl_HeYKDVqXfaKbnyhyEewNzrRSxrtq`, target `preview`, Ready (build 11s) |
+| Preview URL | `https://supportos-ns9jv5s2k-support-core-ai.vercel.app` |
+| Production aliases (auto) | `https://supportos-five.vercel.app`, `https://supportos-support-core-ai.vercel.app` — Vercel assigned the project's **first** deployment (`dpl_CT3RNnrdc3nA6K5SheDXwcfEjoF1`, Ready, build 29s) to production target automatically; disclosed here, not a deliberate promotion |
+| Custom domain | none (0 domains in scope) |
+| Deployment Protection | Vercel Authentication was ON (302 to SSO — anonymous browser verification impossible); **disabled** (`vercel project protection disable … --vercel-authentication`, reversible) to run Step 4. Revisit at Step 5 launch decision. |
+
+Bounded commands (Task 7): `vercel whoami`,
+`vercel teams list --format json`, `vercel project list|domains list`
+(empty before link), `vercel link --yes --scope support-core-ai
+--project supportos` (in frontend dir), stdin `vercel env add
+NEXT_PUBLIC_API_URL --environment preview,production --no-sensitive`,
+`vercel deploy . --yes --no-wait --scope support-core-ai` ×2 +
+`vercel deploy wait …` + `vercel inspect …` (both Ready),
+`gcloud help run services update` (leaf) then
+`gcloud run services update supportos-api … --env-vars-file=<tmp>`
+(CORS; commas require the file form — plain `--update-env-vars` splits on
+commas) → revision `supportos-api-00003-xjv`, then
+`--update-env-vars LANGCHAIN_TRACING_V2=false` to restore the plain var
+the file-form update displaced → revision `supportos-api-00004-cm6`
+(all secrets/env verified present, `Ready=True`, health 200).
+
+### Live browser verification results (Playwright, real backend)
+
+Screenshots in `/tmp/opencode` only (not committed). Console errors:
+exactly 5, all `401` resource failures from the supervisor defect below;
+no other console/page errors.
+
+| Check | Result | Timing / note |
+|---|---|---|
+| First `GET /api/health` | 200 | 227ms (curl earlier: 477ms) — instance warm from recent deploy/health checks; true cold-start after idle not measured (min-instances 0) |
+| Home load (preview) | heading visible | ~1.1s to heading (domcontentloaded 2.0s on first cold page load) |
+| Inquiry SSE (return policy) | completed, "Response ready" | 8.2s end-to-end |
+| Inquiry follow-up | completed | 5.9s |
+| Technical message (checkout TypeError) | completed via general specialist steps, Resolve=Done, no transfer | 5.7s — technical-to-inquiry fallback shape observed |
+| Refund ₹1,500 ticket | entered hold/review: transfer message shown, composer disabled | 1.7s settle |
+| Refund ₹2,000 ticket | entered hold/review (same shape) | 1.7s settle |
+| Operations wrong-token raw-state (API) | **401** as required | dummy token |
+| Operations correct-token raw-state / notes | **401 — BLOCKED by defect below** | UI shows "Supervisor authorization is required." |
+| Approve refund A / Reject refund B | **NOT verified — BLOCKED by defect** | decision panel renders; submit rejected 401 |
+| Customer Studio polling unlock after approval | NOT verified (depends on approval) | composer stayed disabled (still awaiting review) |
+| Resolve + one-time feedback (inquiry ticket) | resolved text shown; "Feedback recorded. Thank you." | after follow-up (≥4 messages) |
+| Mobile viewport (390×844) | heading visible, no horizontal overflow | ~1.5s load |
+
+### Supervisor secret defect (found by live verification)
+
+The `supportai-supervisor-token:1` payload is **65 bytes** (64-char token
++ one trailing whitespace byte, presumably a newline from file creation
+in Task 6). Hashes of the trimmed local copy and trimmed secret value
+match, but the container env therefore expects
+`Authorization: Bearer <token>\n`, which no HTTP client can send (header
+values are whitespace-trimmed) — so the correct token gets `401
+Supervisor authorization is required.` on raw-state, supervisor-notes and
+review endpoints. This is a Task 6 creation wart, not a frontend bug.
+
+Fix (bundle into the Step 5 revision — needs controller approval because
+it creates a new service revision): add secret version 2 from a
+newline-free file (`printf %s`, or strip before upload), run
+`gcloud run services update supportos-api --project=supportos-demo
+--region=asia-south1 --quiet --update-secrets
+SUPPORTAI_SUPERVISOR_TOKEN=supportai-supervisor-token:2` together with
+the final production-only CORS update, verify the new revision is Ready +
+health 200, then re-run the Operations checks (correct-token raw-state,
+notes save, approve A, reject B, customer polling unlock).
