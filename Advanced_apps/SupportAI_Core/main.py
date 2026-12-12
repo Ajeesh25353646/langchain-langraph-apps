@@ -20,6 +20,7 @@ from langchain_community.document_compressors import FlashrankRerank
 FlashrankRerank.model_rebuild()
 from langgraph.types import interrupt
 from support_api.money import auto_refund_result, format_inr
+from support_api.pinecone_guard import require_existing_pinecone_index
 from support_api.technical_contract import invoke_technical_agent, route_after_technical, transfer_reason_from_response
 from langgraph.graph import StateGraph, START, END
 from langgraph.graph.message import add_messages
@@ -311,13 +312,19 @@ def setup_retriever():
     PINECONE_INDEX_CACHE = "/tmp/.supportai_pinecone_cache"
     print("[RETRIEVER] Checking Pinecone indexes...")
     _index_check_start = time.time()
+    require_existing_index = os.environ.get("SUPPORTOS_EXPECT_EXISTING_PINECONE_INDEX") == "1"
     index_exists = False
-    if os.path.isfile(PINECONE_INDEX_CACHE):
+    if not require_existing_index and os.path.isfile(PINECONE_INDEX_CACHE):
         cached_name = open(PINECONE_INDEX_CACHE).read().strip()
         if cached_name == index_name:
             index_exists = True
     if not index_exists:
         existing_indexes = [index_info["name"] for index_info in pc.list_indexes()]
+        require_existing_pinecone_index(
+            existing_index_names=existing_indexes,
+            expected_index_name=index_name,
+            require_existing=require_existing_index,
+        )
         index_exists = index_name in existing_indexes
         if index_exists:
             with open(PINECONE_INDEX_CACHE, "w") as f:
