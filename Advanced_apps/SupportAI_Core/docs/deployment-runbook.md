@@ -1,25 +1,28 @@
 # SupportOS API — Cloud Run deployment runbook
 
-Last updated: 2026-12-13 (Task 7 preview). This runbook records identifiers,
-URLs, digests, and **environment variable names only** — never secret values.
+Last updated: 2026-12-13 (Task 7 preview + supervisor secret fix). This
+runbook records identifiers, URLs, digests, and **environment variable
+names only** — never secret values.
 
-## Status: BACKEND SERVING + VERCEL PREVIEW VERIFIED (2026-12-13, partial)
+## Status: BACKEND SERVING + VERCEL PREVIEW VERIFIED (2026-12-13)
 
-Current revision `supportos-api-00004-cm6` is `Ready=True` and serving 100%
-of traffic (Task 7 CORS revision; see Vercel section). Health evidence:
-`GET /api/health` → `200 {"status":"ok","version":"1.0.0"}` on
+Current revision `supportos-api-00005-x9w` is `Ready=True` and serving
+100% of traffic (supervisor-secret fix revision referencing
+`supportai-supervisor-token:2`, with the temporary preview CORS preserved;
+see Vercel section). Health evidence: `GET /api/health` →
+`200 {"status":"ok","version":"1.0.0"}` on both the status URL
+`https://supportos-api-fjoktf5tca-el.a.run.app` and the legacy URL
 `https://supportos-api-702251846711.asia-south1.run.app`.
 
 Vercel preview `https://supportos-ns9jv5s2k-support-core-ai.vercel.app`
 (target `preview`, Ready) was live-verified in a real browser: inquiry SSE,
 technical exchange, refund->hold (x2), resolve+feedback, and mobile pass
-all completed. **Blocker found:** Operations supervisor write-path
-(raw-state/notes/approve/reject) returns `401` even with the correct token
-because the deployed supervisor secret payload carries a trailing newline
-(see "Supervisor secret defect" below) — approve/reject/customer-unlock
-remain unverified pending a secret fix bundled into the Step 5 revision.
-Production promotion and final CORS lock-down are **not done** (await
-explicit approval).
+all completed. **Supervisor secret defect FIXED (2026-12-13):** secret
+version 2 (64-byte payload, sha256 matches the trimmed local copy) is now
+referenced by revision `supportos-api-00005-x9w`; Operations reverification
+passes (correct-token raw-state opens, notes save, approve A, reject B,
+customer polling unlock; wrong token still `401`). Production promotion
+and final CORS lock-down are **not done** (await explicit approval).
 
 History (one line): first revision `supportos-api-00001-4rp` failed with
 `ContainerPermissionDenied` because the GHCR package was private; the user
@@ -37,8 +40,9 @@ approved plan.
 | Billing account | `01B17D-7CA3F7-1BC079` ("My Billing Account", INR Free Trial, ₹27,732 welcome credit, trial ends 2027-03-13) |
 | Region | `asia-south1` |
 | Cloud Run service | `supportos-api` |
-| Service URL | `https://supportos-api-702251846711.asia-south1.run.app` |
-| Current revision | `supportos-api-00004-cm6` (Task 7 CORS update, `Ready=True`, serving 100%; intermediate CORS-only revision `supportos-api-00003-xjv` briefly dropped `LANGCHAIN_TRACING_V2`, restored in 00004) |
+| Service URL (status) | `https://supportos-api-fjoktf5tca-el.a.run.app` |
+| Service URL (legacy) | `https://supportos-api-702251846711.asia-south1.run.app` (also returns `200` on `/api/health`) |
+| Current revision | `supportos-api-00005-x9w` (supervisor-secret fix: `SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:2`, temporary preview CORS preserved, `Ready=True`, serving 100%; prior revision `supportos-api-00004-cm6` was the Task 7 CORS update, and intermediate CORS-only revision `supportos-api-00003-xjv` briefly dropped `LANGCHAIN_TRACING_V2`, restored in 00004) |
 | Original deploy revision | `supportos-api-00002-wms` (deployed 2026-12-12T19:44Z, `Ready=True`, serving 100%) |
 | First revision (history) | `supportos-api-00001-4rp` (created 2026-12-12T17:57:21Z, `ContainerPermissionDenied` — GHCR package was private, not serving) |
 | Runtime service account | `supportos-runtime@supportos-demo.iam.gserviceaccount.com` |
@@ -70,9 +74,11 @@ Secret-backed env vars (Secret Manager secret name : version):
 
 - `GOOGLE_API_KEY` ← `google-api-key:1`
 - `PINECONE_API_KEY` ← `pinecone-api-key:1`
-- `SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:1`
-  (local copy of the generated token value held outside the repo — path and
-  value never recorded here)
+- `SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:2`
+  (version 2 is the newline-free 64-byte payload; version 1 had a trailing
+  newline — see "Supervisor secret defect" below. Local copy of the
+  generated token value held outside the repo — path and value never
+  recorded here)
 
 Secrets were created from 600-permission temp files under `/tmp/opencode`
 via `gcloud secrets versions add --data-file`; values were never printed.
@@ -85,12 +91,12 @@ Verified default (code, `support_api/app.py`): when `SUPPORTAI_CORS_ORIGINS`
 is unset, the app allows only `http://localhost:3000` and
 `http://127.0.0.1:3000` (`DEFAULT_ORIGINS`).
 
-Current state (Task 7, temporary — revision `supportos-api-00004-cm6`):
+Current state (Task 7, temporary — preserved unchanged in revision `supportos-api-00005-x9w`):
 `SUPPORTAI_CORS_ORIGINS` = the exact Vercel preview origin
 `https://supportos-ns9jv5s2k-support-core-ai.vercel.app` plus the two
 production aliases below. Verified: preflight/actual response carries
 `access-control-allow-origin: <preview origin>` and `/api/health` stays 200
-with all Task 6 secrets/env preserved. **Final lock-down pending:** in
+with all secrets/env preserved (supervisor token now `:2`). **Final lock-down pending:** in
 Task 7 Step 5 (after explicit production approval) replace this with the
 production origin only and remove the preview origin.
 
@@ -241,9 +247,11 @@ the file-form update displaced → revision `supportos-api-00004-cm6`
 
 ### Live browser verification results (Playwright, real backend)
 
-Screenshots in `/tmp/opencode` only (not committed). Console errors:
-exactly 5, all `401` resource failures from the supervisor defect below;
-no other console/page errors.
+Screenshots in `/tmp/opencode` only (not committed). Console errors in the
+first run: exactly 5, all `401` resource failures from the supervisor
+defect below; no other console/page errors. In the 2026-12-13 fix
+reverification, the only console failures were the expected wrong-token
+`401`s; no other page errors were observed.
 
 | Check | Result | Timing / note |
 |---|---|---|
@@ -254,30 +262,35 @@ no other console/page errors.
 | Technical message (checkout TypeError) | completed via general specialist steps, Resolve=Done, no transfer | 5.7s — technical-to-inquiry fallback shape observed |
 | Refund ₹1,500 ticket | entered hold/review: transfer message shown, composer disabled | 1.7s settle |
 | Refund ₹2,000 ticket | entered hold/review (same shape) | 1.7s settle |
-| Operations wrong-token raw-state (API) | **401** as required | dummy token |
-| Operations correct-token raw-state / notes | **401 — BLOCKED by defect below** | UI shows "Supervisor authorization is required." |
-| Approve refund A / Reject refund B | **NOT verified — BLOCKED by defect** | decision panel renders; submit rejected 401 |
-| Customer Studio polling unlock after approval | NOT verified (depends on approval) | composer stayed disabled (still awaiting review) |
+| Operations wrong-token raw-state (API) | **PASS — 401** as required | dummy token (first run and 2026-12-13 reverification) |
+| Operations correct-token raw-state / notes | **PASS (2026-12-13 reverification)** | correct-token API raw-state `200`; UI raw-state opened (intent JSON visible); notes saved ("Notes saved.") on fresh refund A. Initially **401 — BLOCKED by defect below** in the first run |
+| Approve refund A / Reject refund B | **PASS (2026-12-13 reverification)** | approve A: decision panel cleared after submit; reject B: decision panel cleared after submit (fresh refunds A/B). Initially NOT verified — BLOCKED by defect |
+| Customer Studio polling unlock after approval | **PASS (2026-12-13 reverification)** | composer re-enabled after approval of A via polling. Initially NOT verified (depended on approval) |
 | Resolve + one-time feedback (inquiry ticket) | resolved text shown; "Feedback recorded. Thank you." | after follow-up (≥4 messages) |
 | Mobile viewport (390×844) | heading visible, no horizontal overflow | ~1.5s load |
 
-### Supervisor secret defect (found by live verification)
+### Supervisor secret defect — FIXED (2026-12-13)
 
-The `supportai-supervisor-token:1` payload is **65 bytes** (64-char token
-+ one trailing whitespace byte, presumably a newline from file creation
-in Task 6). Hashes of the trimmed local copy and trimmed secret value
-match, but the container env therefore expects
+The original `supportai-supervisor-token:1` payload was **65 bytes**
+(64-char token + one trailing whitespace byte, presumably a newline from
+file creation in Task 6). Hashes of the trimmed local copy and trimmed
+secret value matched, but the container env therefore expected
 `Authorization: Bearer <token>\n`, which no HTTP client can send (header
-values are whitespace-trimmed) — so the correct token gets `401
+values are whitespace-trimmed) — so the correct token got `401
 Supervisor authorization is required.` on raw-state, supervisor-notes and
-review endpoints. This is a Task 6 creation wart, not a frontend bug.
+review endpoints. This was a Task 6 creation wart, not a frontend bug.
 
-Fix (bundle into the Step 5 revision — needs controller approval because
-it creates a new service revision): add secret version 2 from a
-newline-free file (`printf %s`, or strip before upload), run
-`gcloud run services update supportos-api --project=supportos-demo
---region=asia-south1 --quiet --update-secrets
-SUPPORTAI_SUPERVISOR_TOKEN=supportai-supervisor-token:2` together with
-the final production-only CORS update, verify the new revision is Ready +
-health 200, then re-run the Operations checks (correct-token raw-state,
-notes save, approve A, reject B, customer polling unlock).
+**Fix applied (2026-12-13, verified idempotently after an interrupted
+attempt):** secret version 2 was added from a stripped, newline-free
+payload and revision `supportos-api-00005-x9w` now references
+`SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:2` with the
+temporary preview CORS preserved. Verification (length/hash only, values
+never printed): version 2 payload is 64 bytes and its sha256 matches the
+trimmed local copy; version 1 remains 65 bytes and is no longer
+referenced by the current revision. The revision is `Ready=True` and
+`/api/health` returns 200 on both service URLs. Operations reverification
+on fresh refund tickets passed: wrong-token raw-state `401` (API and UI),
+correct-token raw-state `200`/opens with intent JSON, notes save succeeds,
+approve A clears the decision panel, reject B clears the decision panel,
+and Customer Studio polling re-enables the composer after approval.
+Final production-only CORS remains pending Step 5 approval (unchanged).
