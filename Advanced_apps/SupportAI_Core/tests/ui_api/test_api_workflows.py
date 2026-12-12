@@ -24,8 +24,9 @@ def make_workflow_client(
 ) -> tuple[TestClient, TicketRegistry, RecordingLogger]:
     registry = TicketRegistry()
     logger = RecordingLogger()
-    app = create_app(graph, logger, registry=registry)
-    return TestClient(app), registry, logger
+    app = create_app(graph, logger, registry=registry, supervisor_token="test-token")
+    client = TestClient(app, headers={"Authorization": "Bearer test-token"})
+    return client, registry, logger
 
 
 def create_ticket(client: TestClient) -> str:
@@ -228,7 +229,10 @@ def test_saving_notes_preserves_pending_review_on_real_graph() -> None:
     graph = workflow.compile(checkpointer=MemorySaver())
 
     registry = TicketRegistry()
-    client = TestClient(create_app(graph, RecordingLogger(), registry=registry))
+    app = create_app(
+        graph, RecordingLogger(), registry=registry, supervisor_token="test-token"
+    )
+    client = TestClient(app, headers={"Authorization": "Bearer test-token"})
     ticket_id = create_ticket(client)
     graph.invoke(
         {"messages": [HumanMessage(content="Please connect me to a human")]},

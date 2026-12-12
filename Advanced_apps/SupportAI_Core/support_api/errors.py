@@ -13,6 +13,11 @@ class ApiError(Exception):
         self.message = message
 
 
+class UnauthorizedError(ApiError):
+    def __init__(self) -> None:
+        super().__init__(401, "supervisor_unauthorized", "Supervisor authorization is required.")
+
+
 class UnknownTicketError(ApiError):
     def __init__(self) -> None:
         super().__init__(404, "unknown_ticket", "Ticket not found.")

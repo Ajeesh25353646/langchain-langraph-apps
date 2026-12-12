@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import functools
+import hmac
 import logging
 import os
 from collections.abc import Callable, Iterator
@@ -17,7 +18,7 @@ from langgraph.types import Command
 
 from . import __version__
 from .contracts import FeedbackPayload, MessagePayload, NotesPayload, ReviewPayload
-from .errors import ApiError, TicketConflictError
+from .errors import ApiError, TicketConflictError, UnauthorizedError
 from .registry import TicketRecord, TicketRegistry
 from .serialization import build_raw_state, build_snapshot
 from .streaming import async_sse_bytes, encode_sse, iter_message_events
@@ -45,17 +46,21 @@ def create_app(
     ticket_logger: TicketLogger,
     allowed_origins: list[str] | None = None,
     registry: TicketRegistry | None = None,
+    supervisor_token: str | None = None,
 ) -> FastAPI:
     """Build an isolated API around one supplied graph instance."""
 
     app = FastAPI(title="SupportOS API", version=__version__)
     tickets = registry or TicketRegistry()
+    expected_supervisor_token = supervisor_token or os.environ.get(
+        "SUPPORTAI_SUPERVISOR_TOKEN"
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_origins(allowed_origins),
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     @app.exception_handler(ApiError)
@@ -93,6 +98,16 @@ def create_app(
             },
         )
 
+    def require_supervisor(request: Request) -> None:
+        if not expected_supervisor_token:
+            raise UnauthorizedError()
+        provided = request.headers.get("Authorization", "")
+        expected = f"Bearer {expected_supervisor_token}"
+        if not hmac.compare_digest(
+            provided.encode("utf-8"), expected.encode("utf-8")
+        ):
+            raise UnauthorizedError()
+
     def config_for(ticket_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": ticket_id}}
 
@@ -117,7 +132,8 @@ def create_app(
         return snapshot_for(tickets.require(ticket_id))
 
     @app.get("/api/tickets/{ticket_id}/raw-state")
-    def get_raw_state(ticket_id: str) -> dict[str, Any]:
+    def get_raw_state(ticket_id: str, request: Request) -> dict[str, Any]:
+        require_supervisor(request)
         ticket = tickets.require(ticket_id)
         return build_raw_state(
             graph.get_state(config_for(ticket_id)),
@@ -225,13 +241,19 @@ def create_app(
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
-    def save_notes(ticket_id: str, payload: NotesPayload) -> dict[str, Any]:
+    def save_notes(
+        ticket_id: str, payload: NotesPayload, request: Request
+    ) -> dict[str, Any]:
+        require_supervisor(request)
         with tickets.execution_lock(ticket_id):
             ticket = tickets.save_supervisor_notes(ticket_id, payload.notes)
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/review")
-    def review_ticket(ticket_id: str, payload: ReviewPayload) -> dict[str, Any]:
+    def review_ticket(
+        ticket_id: str, payload: ReviewPayload, request: Request
+    ) -> dict[str, Any]:
+        require_supervisor(request)
         with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             ticket = tickets.require(ticket_id)
             if ticket.resolved:
