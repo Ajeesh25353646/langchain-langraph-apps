@@ -222,6 +222,7 @@ def iter_message_events(
 async def async_sse_bytes(
     producer: ByteProducer,
     on_done: Callable[[], None] | None = None,
+    executor: concurrent.futures.ThreadPoolExecutor | None = None,
 ) -> AsyncIterator[bytes]:
     """Bridge one blocking producer through a bounded queue and async iterator."""
 
@@ -260,7 +261,9 @@ async def async_sse_bytes(
             if not stop_event.is_set():
                 put(done)
 
-    executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
+    owns_executor = executor is None
+    if owns_executor:
+        executor = concurrent.futures.ThreadPoolExecutor(max_workers=1)
     worker = executor.submit(work)
     notified = False
     notify_lock = threading.Lock()
@@ -275,7 +278,8 @@ async def async_sse_bytes(
             if on_done is not None:
                 on_done()
         finally:
-            executor.shutdown(wait=False)
+            if owns_executor:
+                executor.shutdown(wait=False)
 
     worker.add_done_callback(notify_done)
     try:

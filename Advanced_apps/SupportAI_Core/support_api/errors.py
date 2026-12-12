@@ -26,3 +26,12 @@ class UnknownTicketError(ApiError):
 class TicketConflictError(ApiError):
     def __init__(self, code: str, message: str) -> None:
         super().__init__(409, code, message)
+
+
+class RunCapacityError(ApiError):
+    def __init__(self) -> None:
+        super().__init__(
+            429,
+            "run_capacity_exceeded",
+            "Support is busy right now. Please try again in a moment.",
+        )

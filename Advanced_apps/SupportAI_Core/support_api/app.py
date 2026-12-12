@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
-import functools
+import concurrent.futures
 import hmac
 import logging
 import os
+import threading
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -18,7 +19,7 @@ from langgraph.types import Command
 
 from . import __version__
 from .contracts import FeedbackPayload, MessagePayload, NotesPayload, ReviewPayload
-from .errors import ApiError, TicketConflictError, UnauthorizedError
+from .errors import ApiError, RunCapacityError, TicketConflictError, UnauthorizedError
 from .registry import TicketRecord, TicketRegistry
 from .serialization import build_raw_state, build_snapshot
 from .streaming import async_sse_bytes, encode_sse, iter_message_events
@@ -41,17 +42,36 @@ def _origins(configured: list[str] | None) -> list[str]:
     return DEFAULT_ORIGINS.copy()
 
 
+def _resolve_max_concurrent_runs(configured: int | None) -> int:
+    if configured is not None:
+        return configured
+    raw = os.environ.get("SUPPORTAI_MAX_CONCURRENT_RUNS")
+    if raw is None or not raw.strip():
+        return 2
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return 2
+    return value if value >= 1 else 2
+
+
 def create_app(
     graph: Any,
     ticket_logger: TicketLogger,
     allowed_origins: list[str] | None = None,
     registry: TicketRegistry | None = None,
     supervisor_token: str | None = None,
+    max_concurrent_runs: int | None = None,
 ) -> FastAPI:
     """Build an isolated API around one supplied graph instance."""
 
     app = FastAPI(title="SupportOS API", version=__version__)
     tickets = registry or TicketRegistry()
+    capacity = _resolve_max_concurrent_runs(max_concurrent_runs)
+    graph_executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=capacity, thread_name_prefix="supportos-graph"
+    )
+    run_semaphore = threading.BoundedSemaphore(capacity)
     expected_supervisor_token = supervisor_token or os.environ.get(
         "SUPPORTAI_SUPERVISOR_TOKEN"
     )
@@ -161,6 +181,24 @@ def create_app(
             tickets.release_execution(ticket_id)
             raise
 
+        if not run_semaphore.acquire(blocking=False):
+            tickets.release_execution(ticket_id)
+            raise RunCapacityError()
+
+        released = False
+        release_lock = threading.Lock()
+
+        def release_admission() -> None:
+            nonlocal released
+            with release_lock:
+                if released:
+                    return
+                released = True
+            try:
+                tickets.release_execution(ticket_id)
+            finally:
+                run_semaphore.release()
+
         def produce(stop_event) -> Iterator[bytes]:
             events = iter_message_events(
                 graph,
@@ -173,18 +211,23 @@ def create_app(
                     break
                 yield encode_sse(event)
 
-        return StreamingResponse(
-            async_sse_bytes(
-                produce,
-                on_done=functools.partial(tickets.release_execution, ticket.id),
-            ),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        try:
+            return StreamingResponse(
+                async_sse_bytes(
+                    produce,
+                    on_done=release_admission,
+                    executor=graph_executor,
+                ),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+        except Exception:
+            release_admission()
+            raise
 
     @app.post("/api/tickets/{ticket_id}/resolve")
     def resolve_ticket(ticket_id: str) -> dict[str, Any]:
