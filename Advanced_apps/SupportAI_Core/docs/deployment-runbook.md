@@ -294,3 +294,35 @@ correct-token raw-state `200`/opens with intent JSON, notes save succeeds,
 approve A clears the decision panel, reject B clears the decision panel,
 and Customer Studio polling re-enables the composer after approval.
 Final production-only CORS remains pending Step 5 approval (unchanged).
+
+## Post-preview hotfixes (2026-12-13)
+
+- **Layout (commit `824bde8` + `d4e6233`):** customer page is now a fixed
+  `100dvh` shell (header pinned, welcome/messages scroll internally,
+  composer pinned; mobile route panel is a bounded bottom sheet). Compact
+  welcome spacing at max-height 900px removes the internal welcome
+  scrollbar at laptop/small heights. Regression: `frontend/e2e/layout.spec.ts`.
+- **CORS regex (commit `28f69e6`):** backend accepts env
+  `SUPPORTAI_CORS_ORIGIN_REGEX`; deployed pattern
+  `^https://supportos(-[a-z0-9]+)?(-support-core-ai)?\.vercel\.app$`
+  allows this project's production aliases and any future preview hostname,
+  while unrelated origins remain rejected. Exact-origin env list retained.
+- **Canonical backend service changed:** a `services update --image` created
+  a duplicate control-plane representation (`supportsos-api-00001-9m2`,
+  512MiB default) that did not receive data-plane traffic on the existing
+  URLs, which kept serving revision `supportos-api-00005-x9w` (old code).
+  Recovery: created fresh service **`supportsos-api-v2`** revision
+  `supportsos-api-v2-00001-trl` (same spec/secrets, image
+  `sha256:3b1d72a8725d1ef555dbd344e1c2c5469daf9b2a534a493ea74a048f5de9c22e`)
+  at `https://supportsos-api-v2-702251846711.asia-south1.run.app`.
+  Verified: health 200, preview-origin preflight 200, unrelated origin 400.
+  Vercel `NEXT_PUBLIC_API_URL` (Preview+Production) now points to the v2 URL.
+  The old `supportsos-api` service/revisions are unused leftovers pending
+  Task 8 cleanup approval — do not point traffic at them.
+- **Verified fixed preview:** `https://supportos-fpu8bfh1a-support-core-ai.vercel.app`
+  — browser loop GREEN at 1280x720 / 1024x768 / 390x844 (no page scroll,
+  no Failed-to-fetch, Operations + composer visible; welcome fits without
+  internal scroll on desktop/small).
+- Production promotion + production-only CORS lock-down remain Step 5
+  (explicit approval pending). Step 5 should also decide old-service
+  deletion and defective secret v1 disable.
