@@ -285,7 +285,7 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 | **Privacy/Security** | Microsoft Presidio / SpaCy | NER-based PII masking & URL blocking |
 | **Vector DB** | Pinecone Serverless | Production-grade retrieval |
 | **Reranking** | FlashRank | Cross-encoder precision |
-| **Frontend** | Next.js 16 + Streamlit | SupportOS Customer Studio/Operations + legacy dual-view UI |
+| **Frontend** | Next.js 16 | SupportOS Customer Studio/Operations (legacy Streamlit UI frozen - see Legacy Streamlit UI) |
 | **Transport** | FastAPI + server-sent events | Thin API adapter with bounded async streaming and lifecycle guards |
 | **Agent Model** | Gemini 3.5 Flash-Lite | Google OpenAI-compatible chat completions API |
 | **Embeddings** | BAAI/bge-base-en-v1.5 (768-dim) | CPU-based semantic mapping for Pinecone retrieval |
@@ -295,7 +295,7 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 
 ## 🖥️ SupportOS Next.js Interface
 
-The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once. The legacy Streamlit entry point is preserved; `main.py` retains the graph architecture and now uses **Gemini 3.5 Flash-Lite through Google's OpenAI-compatible endpoint** for model calls.
+The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once. The legacy Streamlit entry point is frozen as the v1 reference (see Legacy Streamlit UI); `main.py` retains the graph architecture and now uses **Gemini 3.5 Flash-Lite through Google's OpenAI-compatible endpoint** for model calls.
 
 ### Reliability and lifecycle hardening
 
@@ -356,9 +356,9 @@ npm --prefix frontend run test:e2e
 
 Backend UI tests use fake graphs and never call model, Presidio, Pinecone, or external APIs. Playwright journeys use a mocked API and verify desktop, tablet, and mobile states without Python or model credentials.
 
-### Legacy Streamlit UI
+### Legacy Streamlit UI (frozen v1 reference)
 
-The original interface remains available:
+This UI is preserved for reference only; new work targets the Next.js Customer Studio and Operations dashboard above. Known difference: supervisor approval in this UI records state without producing the approval resolution - use the Next.js dashboard for human review. To run the reference locally:
 
 ```bash
 streamlit run streamlit_app.py
@@ -374,9 +374,7 @@ streamlit run streamlit_app.py
 *   `python -m spacy download en_core_web_lg`
 
 ### 2. Run the App
-```bash
-streamlit run streamlit_app.py
-```
+Run the live SupportOS app (Next.js Customer Studio + FastAPI) per the SupportOS Next.js Interface section above and `docs/deployment-runbook.md`. The frozen legacy Streamlit reference runs with `streamlit run streamlit_app.py` (see Legacy Streamlit UI).
 
 ---
 
