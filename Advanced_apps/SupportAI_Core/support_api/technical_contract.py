@@ -70,7 +70,15 @@ def invoke_technical_agent(llm: Any, messages: list[Any]) -> Any:
     """Invoke the technical agent with the transfer tool when supported."""
     try:
         return llm.bind_tools([TRANSFER_TO_HUMAN_TOOL]).invoke(messages)
-    except Exception:
+    except Exception as exc:
+        # Without the tool bound the agent can never request a human transfer
+        # this turn; make that degradation visible instead of silent.
+        print(
+            "[TECHNICAL] transfer_to_human binding failed "
+            f"({type(exc).__name__}), falling back to plain invoke - "
+            "agent cannot escalate via tool this turn",
+            flush=True,
+        )
         return llm.invoke(messages)
 
 
