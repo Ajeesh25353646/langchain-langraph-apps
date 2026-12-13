@@ -35,5 +35,6 @@ graphify-out/
 # --- SupportOS frontend ---
 frontend/node_modules/
 frontend/.next/
+frontend/.vercel/
 frontend/test-results/
 frontend/playwright-report/

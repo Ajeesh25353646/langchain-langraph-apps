@@ -82,7 +82,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
   }, [awaitingReview, reload, ticketId]);
 
   return (
-    <>
+    <div className="customer-shell">
       <AppHeader
         view="customer"
         ticketId={ticketId}
@@ -191,6 +191,6 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
           <AgentRoute nodeStates={run.nodeStates} activeLabel={run.activeLabel} />
         </main>
       )}
-    </>
+    </div>
   );
 }

@@ -1,3 +1,5 @@
+import threading
+import time
 from datetime import datetime
 from uuid import UUID
 
@@ -53,6 +55,73 @@ def test_negative_feedback_stores_comment_and_rejects_duplicates() -> None:
         registry.submit_feedback(ticket.id, "thumbs_up", None)
     assert error.value.status_code == 409
     assert error.value.code == "feedback_already_submitted"
+
+
+def _hold_lock(registry: TicketRegistry, lock_name: str, ticket_id: str):
+    entered = threading.Event()
+    release = threading.Event()
+
+    def hold() -> None:
+        with getattr(registry, lock_name)(ticket_id):
+            entered.set()
+            release.wait(2)
+
+    thread = threading.Thread(target=hold)
+    thread.start()
+    assert entered.wait(1)
+    return thread, release
+
+
+def test_execution_lock_times_out_while_held_and_succeeds_after_release() -> None:
+    registry = TicketRegistry(
+        execution_timeout_seconds=0.05, lifecycle_timeout_seconds=0.05
+    )
+    ticket = registry.create()
+    thread, release = _hold_lock(registry, "execution_lock", ticket.id)
+
+    started = time.monotonic()
+    with pytest.raises(TicketConflictError) as error:
+        with registry.execution_lock(ticket.id):
+            pass
+    elapsed = time.monotonic() - started
+
+    assert error.value.status_code == 409
+    assert error.value.code == "ticket_busy"
+    assert error.value.message == "This ticket is busy. Please try again."
+    assert elapsed < 1
+
+    release.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+
+    with registry.execution_lock(ticket.id):
+        pass
+
+
+def test_lifecycle_lock_times_out_while_held_and_succeeds_after_release() -> None:
+    registry = TicketRegistry(
+        execution_timeout_seconds=0.05, lifecycle_timeout_seconds=0.05
+    )
+    ticket = registry.create()
+    thread, release = _hold_lock(registry, "lifecycle_lock", ticket.id)
+
+    started = time.monotonic()
+    with pytest.raises(TicketConflictError) as error:
+        with registry.lifecycle_lock(ticket.id):
+            pass
+    elapsed = time.monotonic() - started
+
+    assert error.value.status_code == 409
+    assert error.value.code == "ticket_busy"
+    assert error.value.message == "This ticket is busy. Please try again."
+    assert elapsed < 1
+
+    release.set()
+    thread.join(timeout=2)
+    assert not thread.is_alive()
+
+    with registry.lifecycle_lock(ticket.id):
+        pass
 
 
 def test_execution_semaphore_is_bounded() -> None:

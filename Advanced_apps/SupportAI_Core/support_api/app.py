@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
-import functools
+import concurrent.futures
+import hmac
 import logging
 import os
+import re
+import threading
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -17,7 +20,7 @@ from langgraph.types import Command
 
 from . import __version__
 from .contracts import FeedbackPayload, MessagePayload, NotesPayload, ReviewPayload
-from .errors import ApiError, TicketConflictError
+from .errors import ApiError, RunCapacityError, TicketConflictError, UnauthorizedError
 from .registry import TicketRecord, TicketRegistry
 from .serialization import build_raw_state, build_snapshot
 from .streaming import async_sse_bytes, encode_sse, iter_message_events
@@ -40,22 +43,54 @@ def _origins(configured: list[str] | None) -> list[str]:
     return DEFAULT_ORIGINS.copy()
 
 
+def _origin_regex(configured: str | None) -> str | None:
+    pattern = configured if configured is not None else os.environ.get("SUPPORTAI_CORS_ORIGIN_REGEX")
+    if pattern is None or not pattern.strip():
+        return None
+    return re.compile(pattern.strip()).pattern
+
+
+def _resolve_max_concurrent_runs(configured: int | None) -> int:
+    if configured is not None:
+        return configured
+    raw = os.environ.get("SUPPORTAI_MAX_CONCURRENT_RUNS")
+    if raw is None or not raw.strip():
+        return 2
+    try:
+        value = int(raw.strip())
+    except ValueError:
+        return 2
+    return value if value >= 1 else 2
+
+
 def create_app(
     graph: Any,
     ticket_logger: TicketLogger,
     allowed_origins: list[str] | None = None,
     registry: TicketRegistry | None = None,
+    supervisor_token: str | None = None,
+    max_concurrent_runs: int | None = None,
+    cors_origin_regex: str | None = None,
 ) -> FastAPI:
     """Build an isolated API around one supplied graph instance."""
 
     app = FastAPI(title="SupportOS API", version=__version__)
     tickets = registry or TicketRegistry()
+    capacity = _resolve_max_concurrent_runs(max_concurrent_runs)
+    graph_executor = concurrent.futures.ThreadPoolExecutor(
+        max_workers=capacity, thread_name_prefix="supportos-graph"
+    )
+    run_semaphore = threading.BoundedSemaphore(capacity)
+    expected_supervisor_token = supervisor_token or os.environ.get(
+        "SUPPORTAI_SUPERVISOR_TOKEN"
+    )
     app.add_middleware(
         CORSMiddleware,
         allow_origins=_origins(allowed_origins),
+        allow_origin_regex=_origin_regex(cors_origin_regex),
         allow_credentials=False,
         allow_methods=["GET", "POST"],
-        allow_headers=["Content-Type"],
+        allow_headers=["Content-Type", "Authorization"],
     )
 
     @app.exception_handler(ApiError)
@@ -93,11 +128,27 @@ def create_app(
             },
         )
 
+    def require_supervisor(request: Request) -> None:
+        if not expected_supervisor_token:
+            raise UnauthorizedError()
+        provided = request.headers.get("Authorization", "")
+        expected = f"Bearer {expected_supervisor_token}"
+        if not hmac.compare_digest(
+            provided.encode("utf-8"), expected.encode("utf-8")
+        ):
+            raise UnauthorizedError()
+
     def config_for(ticket_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": ticket_id}}
 
-    def snapshot_for(ticket: TicketRecord) -> dict[str, Any]:
-        return build_snapshot(ticket, graph.get_state(config_for(ticket.id)))
+    def snapshot_for(
+        ticket: TicketRecord, include_supervisor_notes: bool = False
+    ) -> dict[str, Any]:
+        return build_snapshot(
+            ticket,
+            graph.get_state(config_for(ticket.id)),
+            include_supervisor_notes=include_supervisor_notes,
+        )
 
     def review_pending(ticket_id: str) -> bool:
         state = graph.get_state(config_for(ticket_id))
@@ -117,7 +168,8 @@ def create_app(
         return snapshot_for(tickets.require(ticket_id))
 
     @app.get("/api/tickets/{ticket_id}/raw-state")
-    def get_raw_state(ticket_id: str) -> dict[str, Any]:
+    def get_raw_state(ticket_id: str, request: Request) -> dict[str, Any]:
+        require_supervisor(request)
         ticket = tickets.require(ticket_id)
         return build_raw_state(
             graph.get_state(config_for(ticket_id)),
@@ -145,6 +197,24 @@ def create_app(
             tickets.release_execution(ticket_id)
             raise
 
+        if not run_semaphore.acquire(blocking=False):
+            tickets.release_execution(ticket_id)
+            raise RunCapacityError()
+
+        released = False
+        release_lock = threading.Lock()
+
+        def release_admission() -> None:
+            nonlocal released
+            with release_lock:
+                if released:
+                    return
+                released = True
+            try:
+                tickets.release_execution(ticket_id)
+            finally:
+                run_semaphore.release()
+
         def produce(stop_event) -> Iterator[bytes]:
             events = iter_message_events(
                 graph,
@@ -157,18 +227,23 @@ def create_app(
                     break
                 yield encode_sse(event)
 
-        return StreamingResponse(
-            async_sse_bytes(
-                produce,
-                on_done=functools.partial(tickets.release_execution, ticket.id),
-            ),
-            media_type="text/event-stream",
-            headers={
-                "Cache-Control": "no-cache",
-                "Connection": "keep-alive",
-                "X-Accel-Buffering": "no",
-            },
-        )
+        try:
+            return StreamingResponse(
+                async_sse_bytes(
+                    produce,
+                    on_done=release_admission,
+                    executor=graph_executor,
+                ),
+                media_type="text/event-stream",
+                headers={
+                    "Cache-Control": "no-cache",
+                    "Connection": "keep-alive",
+                    "X-Accel-Buffering": "no",
+                },
+            )
+        except Exception:
+            release_admission()
+            raise
 
     @app.post("/api/tickets/{ticket_id}/resolve")
     def resolve_ticket(ticket_id: str) -> dict[str, Any]:
@@ -225,13 +300,19 @@ def create_app(
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/supervisor-notes")
-    def save_notes(ticket_id: str, payload: NotesPayload) -> dict[str, Any]:
+    def save_notes(
+        ticket_id: str, payload: NotesPayload, request: Request
+    ) -> dict[str, Any]:
+        require_supervisor(request)
         with tickets.execution_lock(ticket_id):
             ticket = tickets.save_supervisor_notes(ticket_id, payload.notes)
-            return snapshot_for(ticket)
+            return snapshot_for(ticket, include_supervisor_notes=True)
 
     @app.post("/api/tickets/{ticket_id}/review")
-    def review_ticket(ticket_id: str, payload: ReviewPayload) -> dict[str, Any]:
+    def review_ticket(
+        ticket_id: str, payload: ReviewPayload, request: Request
+    ) -> dict[str, Any]:
+        require_supervisor(request)
         with tickets.execution_lock(ticket_id), tickets.lifecycle_lock(ticket_id):
             ticket = tickets.require(ticket_id)
             if ticket.resolved:
@@ -245,6 +326,6 @@ def create_app(
                 Command(resume={"approved": payload.approved, "comment": payload.comment}),
                 config_for(ticket_id),
             )
-            return snapshot_for(ticket)
+            return snapshot_for(ticket, include_supervisor_notes=True)
 
     return app

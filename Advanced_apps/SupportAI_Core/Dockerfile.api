@@ -1,0 +1,15 @@
+FROM python:3.12-slim
+WORKDIR /app
+COPY requirements-api.txt .
+RUN pip install --no-cache-dir --timeout 600 --retries 10 torch --index-url https://download.pytorch.org/whl/cpu
+RUN pip install --no-cache-dir --timeout 600 --retries 10 -r requirements-api.txt
+RUN python -m spacy download en_core_web_lg
+ENV HF_HOME=/app/.cache/huggingface TORCH_HOME=/app/.cache/torch
+RUN python -c "from sentence_transformers import SentenceTransformer; SentenceTransformer('BAAI/bge-base-en-v1.5', device='cpu')"
+RUN python -c "from langchain_community.document_compressors import FlashrankRerank; FlashrankRerank.model_rebuild(); FlashrankRerank(model='ms-marco-MiniLM-L-12-v2', top_n=3)"
+COPY api_server.py main.py logger.py kb.json ./
+COPY support_api ./support_api
+RUN useradd -m -u 1000 appuser && mkdir -p /app/runtime && chown -R appuser:appuser /app
+USER appuser
+ENV SUPPORTOS_EXPECT_EXISTING_PINECONE_INDEX=1
+CMD ["sh", "-c", "uvicorn api_server:app --host 0.0.0.0 --port ${PORT:-8000} --workers 1"]

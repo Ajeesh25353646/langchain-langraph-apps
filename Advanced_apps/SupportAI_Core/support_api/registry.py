@@ -28,7 +28,13 @@ class TicketRecord:
 class TicketRegistry:
     """Thread-safe metadata with the same lifetime as ``MemorySaver``."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        execution_timeout_seconds: float = 10.0,
+        lifecycle_timeout_seconds: float = 10.0,
+    ) -> None:
+        self._execution_timeout_seconds = execution_timeout_seconds
+        self._lifecycle_timeout_seconds = lifecycle_timeout_seconds
         self._tickets: dict[str, TicketRecord] = {}
         self._lifecycle_locks: dict[str, threading.RLock] = {}
         self._execution_locks: dict[str, threading.BoundedSemaphore] = {}
@@ -43,7 +49,10 @@ class TicketRegistry:
     def execution_lock(self, ticket_id: str) -> Iterator[None]:
         """Serialize graph execution and mutations for one ticket."""
         semaphore = self._execution_semaphore(ticket_id)
-        semaphore.acquire()
+        if not semaphore.acquire(timeout=self._execution_timeout_seconds):
+            raise TicketConflictError(
+                "ticket_busy", "This ticket is busy. Please try again."
+            )
         try:
             yield
         finally:
@@ -61,8 +70,14 @@ class TicketRegistry:
         self.require(ticket_id)
         with self._lock:
             lock = self._lifecycle_locks.setdefault(ticket_id, threading.RLock())
-        with lock:
+        if not lock.acquire(timeout=self._lifecycle_timeout_seconds):
+            raise TicketConflictError(
+                "ticket_busy", "This ticket is busy. Please try again."
+            )
+        try:
             yield
+        finally:
+            lock.release()
 
     def create(self) -> TicketRecord:
         ticket = TicketRecord(

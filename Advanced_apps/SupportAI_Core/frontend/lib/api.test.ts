@@ -2,14 +2,17 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 
 import {
   ApiClientError,
+  SUPERVISOR_TOKEN_STORAGE_KEY,
   createTicket,
   escalateTicket,
   getRawState,
+  getStoredSupervisorToken,
   getTicket,
   resolveTicket,
   reviewTicket,
   saveNotes,
   sendMessage,
+  storeSupervisorToken,
   submitFeedback,
 } from "./api";
 import type { TicketSnapshot } from "./ticket";
@@ -52,6 +55,8 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  window.sessionStorage.clear();
+  window.localStorage.clear();
 });
 
 describe("API client", () => {
@@ -159,6 +164,46 @@ describe("API client", () => {
       message: "Already resolved.",
     });
     await expect(promise).rejects.toBeInstanceOf(ApiClientError);
+  });
+
+  it("sends the stored supervisor bearer token only on supervisor calls", async () => {
+    storeSupervisorToken("stored-token");
+
+    expect(SUPERVISOR_TOKEN_STORAGE_KEY).toBe("supportos.supervisorToken");
+    expect(getStoredSupervisorToken()).toBe("stored-token");
+    expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBe(
+      "stored-token",
+    );
+    expect(window.localStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
+
+    const fetchMock = vi.fn().mockImplementation(() => jsonResponse(snapshot()));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await createTicket();
+    await getTicket(ticketId);
+    await resolveTicket(ticketId);
+    await submitFeedback(ticketId, "thumbs_up");
+    await escalateTicket(ticketId);
+    await saveNotes(ticketId, "Check receipt");
+    await reviewTicket(ticketId, true, "Verified");
+    await getRawState(ticketId);
+
+    for (const index of [0, 1, 2, 3, 4]) {
+      const headers = (fetchMock.mock.calls[index][1]?.headers ?? {}) as Record<
+        string,
+        string
+      >;
+      expect(headers).not.toHaveProperty("Authorization");
+    }
+    for (const index of [5, 6, 7]) {
+      expect(fetchMock.mock.calls[index][1].headers).toMatchObject({
+        Authorization: "Bearer stored-token",
+      });
+    }
+    for (const call of fetchMock.mock.calls) {
+      expect(call[0]).not.toContain("stored-token");
+    }
+    expect(window.localStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
   });
 
   it("requires a readable stream for message runs", async () => {
