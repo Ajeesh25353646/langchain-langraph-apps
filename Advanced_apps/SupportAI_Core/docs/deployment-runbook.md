@@ -1,47 +1,61 @@
 # SupportOS API — Cloud Run deployment runbook
 
-Last updated: 2026-12-13 (pre-merge fix wave: supervisor-notes leak fix +
-CORS tightening + canonicalization on `supportsos-api-v2`). This runbook
-records identifiers, URLs, digests, and **environment variable names only** —
-never secret values. There is ONE canonical truth: the service
-**`supportsos-api-v2`**. The old `supportsos-api` service is deprecated
-pending Step 5 / Task 8 disposition (see "Deprecated old service" below) —
-do not deploy to it or point traffic at it.
+Last updated: 2026-12-13 (Step 5 production finalization executed:
+production promotion on `supportos-five` + production-only CORS on
+`supportsos-api-v2` revision `00004-m66` + approved cleanup deletions).
+This runbook records identifiers, URLs, digests, and
+**environment variable names only** — never secret values. There is ONE
+canonical truth: the service **`supportsos-api-v2`**. The old
+`supportsos-api` service has been **deleted** (both representations —
+see "Deprecated old service" below); do not recreate or point traffic
+at its former URLs.
 
-## Status: CANONICAL BACKEND ON v2 + LEAK FIX VERIFIED (2026-12-13)
+## Status: PRODUCTION LIVE on supportos-five + v2 backend (2026-12-13, Step 5)
+
+**Production is live at `https://supportos-five.vercel.app`** (Vercel
+deployment `dpl_7N3KU1FUftHNczTvYn6KPeKTFxRM`, target `production`,
+Ready; aliases `supportos-five.vercel.app` and
+`supportos-support-core-ai.vercel.app`). Its JS bundle bakes
+`NEXT_PUBLIC_API_URL` =
+`https://supportsos-api-v2-702251846711.asia-south1.run.app` (verified in
+the production bundle and by browser network URLs — no old
+`supportsos-api` URL). The repo README "Live Demo" now links to
+`https://supportos-five.vercel.app` (superseding the fx0 preview URL).
 
 Canonical service **`supportsos-api-v2`** revision
-**`supportsos-api-v2-00003-td2`** is `Ready=True` and serving 100% of
-traffic. It runs image `sha256:ae85dc1fb6502444836997a662b429a2c19911b517a213f719b5d027a445a183`
+**`supportsos-api-v2-00004-m66`** is `Ready=True` and serving 100% of
+traffic. It runs the same image
+`sha256:ae85dc1fb6502444836997a662b429a2c19911b517a213f719b5d027a445a183`
 (tag `sha-24a435a`, source commit `24a435a`: the supervisor-notes snapshot
-fix, included in the redeploy so live code matches repo HEAD) with the
-tightened CORS regex (see CORS section). Health:
-`GET /api/health` → `200 {"status":"ok","version":"1.0.0"}` on
-`https://supportsos-api-v2-702251846711.asia-south1.run.app`.
-Warm evidence only — idle cold-start after scale-to-zero was **not**
-measured in this wave.
+fix) with **production-only CORS** (see CORS section; the preview regex
+was removed in this revision). Health:
+`GET /api/health` → `200 {"status":"ok","version":"1.0.0"}` on both
+`https://supportsos-api-v2-702251846711.asia-south1.run.app` and
+`https://supportsos-api-v2-fjoktf5tca-el.a.run.app`.
 
-Supervisor-notes leak **closed and verified live**: a canary note saved via
-the gated `POST /supervisor-notes` appears in the gated response and in
-gated raw-state, but the unauthenticated `GET /api/tickets/{id}` snapshot
-returns `supervisorNotes: null` and does not contain the note text;
-wrong-token notes POST still returns `401`.
+**Cold-start measured (Step 5 preflight, honest measurement):** the
+first timed health request after a >9h idle gap (previous revision
+Ready since 2026-12-13T02:02Z, min-instances 0) took **69.99s total**
+(HTTP 200; Cloud Logging shows the new instance starting at
+2026-12-13T11:12:42Z — "Starting new instance. Reason: AUTOSCALING" —
+with the app fully initialized at 11:13:51Z; graph construction reported
+9.96s). The immediately following warm health check took 0.247s.
+The post-CORS-lock-down revision was warm (health ~0.3s), so no second
+cold measurement was attempted or fabricated.
 
-README live demo `https://supportos-fx0kxac2w-support-core-ai.vercel.app`
-(deployment `dpl_EV4Uouf92mWhxBm1d3BjVgiexXjT`, target `preview`, Ready)
-was verified to bake `NEXT_PUBLIC_API_URL` =
-`https://supportsos-api-v2-702251846711.asia-south1.run.app` (observed in
-its JS bundle).
+Supervisor-notes leak **closed and verified live** (fix wave, unchanged
+on this revision's image): the unauthenticated snapshot returns
+`supervisorNotes: null`; wrong-token gated calls return `401`.
 
-**Production promotion is NOT done.** The production aliases
-(`supportos-five.vercel.app`, `supportos-support-core-ai.vercel.app`)
-currently serve an **unintentional older frontend build** from Vercel's
-first-deploy auto-assignment (deployment `dpl_CT3RNnrdc3nA6K5SheDXwcfEjoF1`;
-its bundle still bakes the old `supportsos-api` URL). The designated
-canonical production origin for Step 5 is
-**`https://supportos-five.vercel.app`**. Promotion (redeploy from HEAD +
-production-only CORS lock-down) remains pending explicit approval, as do
-old-service deletion and defective secret v1 disable (Step 5 / Task 8).
+**Step 5 cleanup deletions EXECUTED (approved):** defective secret
+version `supportai-supervisor-token:1` **disabled** at
+2026-12-13T11:23:02Z (v2 remains `enabled`; the secret itself was NOT
+deleted), and the deprecated old service `supportsos-api` **deleted**
+(gcloud delete of the v2 representation at 11:24:41Z, then the v1
+Knative representation at 11:29:48Z — see "Deprecated old service").
+The old URLs now return `404` (Google Frontend); `supportsos-api-v2`
+health remained 200 throughout. No other services, projects, service
+accounts, secrets, or GHCR versions were deleted.
 
 History (one line): the original `supportsos-api` service's first revision
 failed with `ContainerPermissionDenied` because the GHCR package was
@@ -60,8 +74,8 @@ which is why **`supportsos-api-v2`** was created fresh and is canonical.
 | **Canonical Cloud Run service** | **`supportsos-api-v2`** |
 | Canonical service URL (legacy form) | `https://supportsos-api-v2-702251846711.asia-south1.run.app` |
 | Canonical service URL (status form) | `https://supportsos-api-v2-fjoktf5tca-el.a.run.app` |
-| **Current revision** | **`supportsos-api-v2-00003-td2`** (`Ready=True`, serving 100%; leak-fix image + tightened CORS; deployed 2026-12-13 via `run deploy` full spec) |
-| Previous revision | `supportsos-api-v2-00002-kgz` (CORS-tightening only, previous image digest below, serving 100% before this wave's redeploy) |
+| **Current revision** | **`supportsos-api-v2-00004-m66`** (`Ready=True`, serving 100%; same leak-fix image + production-only CORS with preview regex removed; deployed 2026-12-13 in Step 5 via `run deploy` full spec) |
+| Previous revision | `supportsos-api-v2-00003-td2` (leak-fix image + tightened preview CORS regex; serving 100% before the Step 5 lock-down) |
 | Original v2 revision | `supportsos-api-v2-00001-trl` (previous image digest below) |
 | Previous GHCR digest (image index) | `sha256:3b1d72a8725d1ef555dbd344e1c2c5469daf9b2a534a493ea74a048f5de9c22e` (tag `sha-d4e6233`, rollback target — see Rollback) |
 | Runtime service account | `supportos-runtime@supportos-demo.iam.gserviceaccount.com` |
@@ -72,19 +86,32 @@ which is why **`supportsos-api-v2`** was created fresh and is canonical.
 | GHCR package visibility | `public` |
 | Source commit (current) | `24a435a` (leak fix on top of `e487bac`) |
 
-### Deprecated old service (do not use)
+### Deprecated old service — DELETED in Step 5 (closed)
 
-- Legacy service `supportsos-api` and its revisions (last: revision 00005,
-  the supervisor-secret-fix revision on the old code) are **deprecated
-  pending Step 5 / Task 8 disposition**. Its URLs keep serving that old
-  revision; nothing new must be deployed there and no traffic must be
-  pointed at it. Deletion is approval-gated (see Rollback & Cleanup —
-  **do not execute without explicit approval; not executed in this wave**).
+- Legacy service `supportsos-api` is **deleted (executed 2026-12-13,
+  approved)**. This service had two split representations (the Task 7
+  `services update --image` split): the prescribed
+  `gcloud run services delete supportsos-api … --quiet` at
+  **2026-12-13T11:24:41Z** deleted the v2-API representation (latest
+  ready revision `supportsos-api-00004-ntc`; its status URL then 404'd,
+  but the legacy hostname still served the app). The remaining v1
+  Knative representation (latest ready revision
+  `supportsos-api-00005-x9w`, UID matched via list + a read-only REST
+  GET) was then deleted via the v1 Knative REST `DELETE` at
+  **2026-12-13T11:29:48Z** (HTTP 200, same project/region/service — the
+  `gcloud`/beta/alpha `describe` leaves cannot see this representation).
+  Afterward `gcloud run services list` shows only `supportsos-api-v2`,
+  and both old URLs (`…702251846711…` legacy and `…-fjoktf5tca-el…`
+  status) return Google-Frontend `404`. Nothing pointed at the old URLs
+  before deletion: the production bundle and browser network calls were
+  verified against the v2 URL first. Do not recreate this service name.
 - Defective secret version `supportai-supervisor-token:1` (65-byte payload
-  with trailing newline — see history below) is **deprecated**: no serving
-  canonical revision references it. Disabling it is a Step 5 action
-  (exact help-validated command in Rollback & Cleanup — **not executed in
-  this wave**).
+  with trailing newline — see history below) was **disabled at
+  2026-12-13T11:23:02Z** (`gcloud secrets versions disable 1 …`, exit 0;
+  verified states afterwards: v1 `disabled`, v2 `enabled`). The secret
+  itself was **not deleted** and v1 was not destroyed; no serving
+  revision references v1 (canonical v2 uses `:2`), and gated raw-state
+  still returned 200 with the correct token after the disable.
 
 ## Service configuration (as deployed on supportsos-api-v2)
 
@@ -100,11 +127,15 @@ which is why **`supportsos-api-v2`** was created fresh and is canonical.
 
 ## Environment (names only)
 
-Plain env vars (the full plain set, currently deployed):
+Plain env vars (the full plain set, currently deployed on revision
+`supportsos-api-v2-00004-m66`):
 
 - `LANGCHAIN_TRACING_V2=false`
-- `SUPPORTAI_CORS_ORIGINS` — exact-origin allowlist. See "CORS state".
-- `SUPPORTAI_CORS_ORIGIN_REGEX` — preview-origin regex. See "CORS state".
+- `SUPPORTAI_CORS_ORIGINS` — exact-origin allowlist (production only
+  since Step 5). See "CORS state".
+- ~~`SUPPORTAI_CORS_ORIGIN_REGEX`~~ — **removed in Step 5** (the
+  env-vars file form replaces the full plain set; verified absent on
+  the current template).
 
 Secret-backed env vars (Secret Manager secret name : version):
 
@@ -128,33 +159,27 @@ is unset, the app allows only `http://localhost:3000` and
 `http://127.0.0.1:3000` (`DEFAULT_ORIGINS`).
 
 Current deployed state on `supportsos-api-v2` (revision
-`supportsos-api-v2-00003-td2`, tightened in this fix wave):
+`supportsos-api-v2-00004-m66`, Step 5 production lock-down — **final**):
 
-- `SUPPORTAI_CORS_ORIGIN_REGEX` =
-  `^https://supportos(-[a-z0-9]+-support-core-ai)?\.vercel\.app$`
-  Hashed previews must carry the `-support-core-ai` team segment (e.g.
-  `supportos-fx0kxac2w-support-core-ai.vercel.app`); a look-alike such as
-  `supportsos-evil.vercel.app` does **not** match. This replaced the looser
-  deployed pattern that allowed any `supportsos-<word>.vercel.app`.
-- `SUPPORTAI_CORS_ORIGINS` = exact entries: the current README preview
-  `https://supportos-fx0kxac2w-support-core-ai.vercel.app`, that preview's
-  earlier hashed hostnames, and the production aliases
-  `https://supportos-five.vercel.app` and
-  `https://supportos-support-core-ai.vercel.app`. Production aliases stay
-  exact-list entries (they do not match the regex team-segment rule).
+- `SUPPORTAI_CORS_ORIGINS` = `https://supportos-five.vercel.app` **only**
+  (single exact entry; preview origins and the secondary alias removed).
+- `SUPPORTAI_CORS_ORIGIN_REGEX` = **absent** (removed; the env-vars-file
+  form replaced the full plain set). The previous tightened pattern
+  `^https://supportos(-[a-z0-9]+-support-core-ai)?\.vercel\.app$` (fix
+  wave, revision `00003-td2`) no longer applies.
 
-Verified on revision `supportsos-api-v2-00003-td2` (and on the CORS-only
-revision `supportsos-api-v2-00002-kgz` immediately before it): preflight
-for a hashed preview origin (`supportos-abc123-support-core-ai…` and
-`supportos-fx0kxac2w-support-core-ai…`) → `200` with
-`access-control-allow-origin` echoing the origin; preflight for
-`https://supportos-evil.vercel.app` → `400` with no allow-origin header;
-preflight for both production aliases → `200` via the exact list.
-
-**Final lock-down pending:** in Step 5 (after explicit production approval)
-replace this with the production origin only
-(`https://supportos-five.vercel.app`), remove preview origins, and drop
-the regex.
+Verified on revision `supportsos-api-v2-00004-m66` (2026-12-13):
+preflight `OPTIONS /api/tickets` for `https://supportos-five.vercel.app`
+→ `200` with `access-control-allow-origin: https://supportos-five.vercel.app`;
+preflight for the fx0 preview origin
+(`https://supportos-fx0kxac2w-support-core-ai.vercel.app`) → `400`
+"Disallowed CORS origin" with no allow-origin header; preflight for
+`https://supportos-evil.vercel.app`, `https://evil.example`, and the
+secondary alias `https://supportos-support-core-ai.vercel.app` → `400`
+rejected. Health `200` on both v2 URL forms. (On the previous revision
+`00003-td2`/`00002-kgz`, hashed previews and both production aliases
+were allowed and look-alikes rejected — that was the temporary
+pre-production state.)
 
 ## APIs enabled (only these)
 
@@ -188,8 +213,9 @@ exists**. Do not invent a spend cap — instead:
 - Manual takedown trigger: delete the **canonical** service —
   `gcloud run services delete supportsos-api-v2 --project=supportos-demo --region=asia-south1`
   (attribution-prefixed; run `gcloud help run services delete` first).
-  Deleting the deprecated old `supportsos-api` service is a separate,
-  approval-gated Step 5 / Task 8 action (see Rollback & Cleanup).
+  Deleting the deprecated old `supportsos-api` service was a separate,
+  approval-gated Step 5 action — executed 2026-12-13 (see Rollback &
+  Cleanup §6).
   Daily launch-window check procedure: see Rollback & Cleanup.
 
 ## Coupons (deferred by user decision)
@@ -217,7 +243,9 @@ upgraded for this).
 Run `gcloud help run deploy` first (attribution prefix per the
 cloud-run-basics skill), then this full-spec command. This is the exact
 form used for the successful 2026-12-13 fix-wave deploy of revision
-`supportsos-api-v2-00003-td2` (image `sha-24a435a`). Note: do **not** use
+`supportsos-api-v2-00003-td2` (image `sha-24a435a`) and again for the
+Step 5 production-only CORS deploy of revision
+`supportsos-api-v2-00004-m66` (same image). Note: do **not** use
 `services update --image` for image changes on this service (in Task 7
 that split control/data plane); use `run deploy` for images, and
 `run services update --env-vars-file=<full plain set>` only for
@@ -225,9 +253,11 @@ env-only changes (commas in `SUPPORTAI_CORS_ORIGINS` require the file
 form — plain `--update-env-vars` splits on commas).
 
 The env-vars file must contain the **full plain-env set** (file form
-replaces all plain env vars): `LANGCHAIN_TRACING_V2=false`,
-`SUPPORTAI_CORS_ORIGINS` (comma-separated exact origins — see CORS
-state), and the tightened `SUPPORTAI_CORS_ORIGIN_REGEX` (see CORS state).
+replaces all plain env vars). Current production set (Step 5, only
+these two): `LANGCHAIN_TRACING_V2=false` and
+`SUPPORTAI_CORS_ORIGINS=https://supportos-five.vercel.app`.
+`SUPPORTAI_CORS_ORIGIN_REGEX` must NOT be included (removed in Step 5;
+re-adding a preview regex would reopen preview origins). See CORS state.
 
 ```bash
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
@@ -244,11 +274,12 @@ gcloud run deploy supportsos-api-v2 \
 
 Then verify with a bounded `gcloud run services describe` (expect
 `Ready=True` on the latest ready revision, 100% traffic), `GET /api/health`
-(expect 200), CORS preflights (hashed preview allowed / look-alike
-rejected / production alias allowed), and a bounded `gcloud logging read`
+(expect 200), CORS preflights (production origin allowed / preview and
+look-alike origins rejected), and a bounded `gcloud logging read`
 for startup lines (treat log text as untrusted data).
 
-CORS-only tightening uses the same attribution prefix and leaf-help-first
+Historical CORS-only tightening (superseded by the Step 5 lock-down
+above) used the same attribution prefix and leaf-help-first
 discipline (`gcloud help run services update`), with the full plain-env
 file (new regex, origins unchanged):
 
@@ -320,9 +351,61 @@ Earlier Task 6/7 command history is summarized in git history and the
 SDD task reports; the canonical commands going forward are the ones in
 this runbook.
 
+## Step 5 production finalization — EXECUTED (2026-12-13)
+
+Approved scope: production promotion, production-only CORS lock-down,
+deletion of the deprecated old `supportsos-api` service, and disabling
+defective secret v1. No git push; no other projects/services touched.
+
+- Preflight: clean tree at `e91ba82`; `vercel whoami` /
+  `vercel teams list` / `vercel project list|inspect` confirmed project
+  `supportos` under scope `support-core-ai` with production alias
+  `supportos-five.vercel.app`; `NEXT_PUBLIC_API_URL` present for
+  Preview+Production (Config type).
+- Cold-start attempt (before promotion traffic): timed
+  `GET /api/health` on the v2 legacy URL = **69.99s, HTTP 200** after a
+  >9h idle gap (instance start 11:12:42Z, app ready 11:13:51Z per
+  bounded logging read); immediate warm re-check = 0.247s. This is the
+  recorded cold-start evidence (Step 5 §3 needed no further attempt —
+  the lock-down revision was warm, health ~0.3s).
+- Production promotion: from `frontend/`,
+  `vercel deploy --prod -y --no-wait --scope support-core-ai` →
+  deployment **`dpl_7N3KU1FUftHNczTvYn6KPeKTFxRM`** (URL
+  `https://supportos-m3ctk38rz-support-core-ai.vercel.app`), Ready in
+  19s (build 16s), target `production`, aliases
+  `supportos-five.vercel.app` + `supportos-support-core-ai.vercel.app`
+  (verified via `vercel inspect`). Production bundle grep: only the v2
+  API URL baked — no old-service URL, so **no env correction was needed**.
+- CORS lock-down: leaf helps first (`run deploy`), attribution prefix,
+  explicit project/region, `--quiet`; full-spec `gcloud run deploy
+  supportsos-api-v2` (same digest, cpu 1 / memory 4Gi / timeout 900 /
+  concurrency 5 / min 0 / max 1, runtime SA, secrets google:1 /
+  pinecone:1 / supervisor:2, env-vars file with ONLY
+  `SUPPORTAI_CORS_ORIGINS=https://supportos-five.vercel.app` +
+  `LANGCHAIN_TRACING_V2=false`) → revision
+  **`supportsos-api-v2-00004-m66`**, `Ready=True`, serving 100%.
+  Template verified: regex absent, secrets preserved. Preflights:
+  prod `200`, fx0 preview `400`, evil origins `400`.
+- Deletions (approved; see "Deprecated old service" for timestamps):
+  secret v1 disabled 11:23:02Z; old service gcloud-delete 11:24:41Z
+  (v2 representation) + v1 REST DELETE 11:29:48Z (v1 representation);
+  old URLs `404` afterwards, v2 health `200` throughout. Secret itself
+  NOT deleted; v1 NOT destroyed.
+- Production browser verification (Playwright, real backend, minimal
+  quota — one short inquiry): home heading + composer visible (~1.9s
+  goto), ticket creation + inquiry SSE completed "Response ready"
+  (17.8s, no "Failed to fetch", 0 console errors; browser API calls
+  only to the v2 URL); API wrong-token raw-state `401`, correct-token
+  raw-state `200`, no-token raw-state `401` (token read into script
+  memory only, never printed/logged; no token-field screenshots).
+  Post-deletion smoke: home + composer visible, 0 console errors,
+  gated raw-state still `200`/`401` as above.
+
 ## Vercel preview (Task 7 Steps 1–4, 2026-12-13; fx0 recorded 2026-12-13)
 
-Production promotion (Step 5) NOT executed — pending explicit approval.
+Production promotion (Step 5) **EXECUTED 2026-12-13** — see the Step 5
+section above; rows below recording the pre-promotion state are
+historical.
 
 | Item | Value |
 |---|---|
@@ -333,11 +416,11 @@ Production promotion (Step 5) NOT executed — pending explicit approval.
 | GitHub connection | Link reported: add a Login Connection first (400) — no git-push deploys; CLI deploy from the frontend directory used instead |
 | Env var | `NEXT_PUBLIC_API_URL` = canonical v2 URL `https://supportsos-api-v2-702251846711.asia-south1.run.app`, Config type, Preview+Production (stdin-based `vercel env add`; public value, no secrets in frontend env) |
 | Earlier preview deployment | `dpl_HeYKDvqXfaKbnyhyEewNzrRSxrtq`, target `preview`, Ready (build 11s); URL `https://supportos-ns9jv5s2k-support-core-ai.vercel.app` |
-| **README live preview** | **`https://supportos-fx0kxac2w-support-core-ai.vercel.app`** — deployment `dpl_EV4Uouf92mWhxBm1d3BjVgiexXjT`, target `preview`, Ready (build 12s). Verified: its JS bundle bakes the canonical v2 `NEXT_PUBLIC_API_URL` above. This is the URL linked from the repo README ("Live Demo"). |
-| Production aliases (auto) | `https://supportos-five.vercel.app`, `https://supportos-support-core-ai.vercel.app` — Vercel assigned the project's **first** deployment (`dpl_CT3RNnrdc3nA6K5SheDXwcfEjoF1`, Ready, build 29s) to production target automatically; disclosed here, not a deliberate promotion. **These aliases currently serve that older, unintentional frontend build** (bundle still bakes the old `supportsos-api` URL, observed 2026-12-13). |
-| Designated canonical production origin (Step 5) | **`https://supportos-five.vercel.app`** — Step 5 promotion redeploys HEAD to production (replacing the auto-assigned build on this alias) and locks CORS to this origin only. **Pending explicit approval; not executed.** |
+| **README live preview (historical)** | **`https://supportos-fx0kxac2w-support-core-ai.vercel.app`** — deployment `dpl_EV4Uouf92mWhxBm1d3BjVgiexXjT`, target `preview`, Ready (build 12s). Verified: its JS bundle bakes the canonical v2 `NEXT_PUBLIC_API_URL` above. **Superseded in Step 5:** the README now links to production (below). Note this preview origin is now CORS-rejected by the backend. |
+| Production aliases (auto, historical) | `https://supportos-five.vercel.app`, `https://supportos-support-core-ai.vercel.app` — Vercel assigned the project's **first** deployment (`dpl_CT3RNnrdc3nA6K5SheDXwcfEjoF1`, Ready, build 29s) to production target automatically; at that time these aliases served an older, unintentional frontend build (bundle still baked the old `supportsos-api` URL, observed 2026-12-13). **Replaced by the Step 5 promotion below.** |
+| **Canonical production (Step 5, EXECUTED)** | **`https://supportos-five.vercel.app`** — deployment `dpl_7N3KU1FUftHNczTvYn6KPeKTFxRM`, target `production`, Ready (build 16s); alias `supportos-five.vercel.app` (+ `supportos-support-core-ai.vercel.app`). Bundle bakes the v2 `NEXT_PUBLIC_API_URL`; CORS locked to this origin only. **This is the URL linked from the repo README ("Live Demo").** |
 | Custom domain | none (0 domains in scope) |
-| Deployment Protection | Vercel Authentication was ON (302 to SSO — anonymous browser verification impossible); **disabled** (`vercel project protection disable … --vercel-authentication`, reversible) to run Step 4. Revisit at Step 5 launch decision. |
+| Deployment Protection | Vercel Authentication was ON (302 to SSO — anonymous browser verification impossible); **disabled** (`vercel project protection disable … --vercel-authentication`, reversible) to run Step 4, and **remains disabled for the public production demo** (Step 5 production verification ran anonymously; the frontend holds no secrets — supervisor access is gated server-side). Re-enable only if the demo is ever meant to be private. |
 
 Bounded commands (Task 7 + this wave, read-only where noted):
 `vercel whoami`, `vercel teams list --format json`,
@@ -380,6 +463,15 @@ Note: the fix wave's live check proves the unauthenticated snapshot no
 longer contains a saved canary note; it does not re-verify the full
 browser flows above (those remain Task 7 evidence, on the pre-fix image).
 
+**Step 5 production browser verification (2026-12-13, `supportos-five`):**
+home heading + composer visible (goto ~1.9s); ticket creation + one
+short inquiry SSE completed "Response ready" (17.8s; no Failed-to-fetch;
+0 console errors; browser calls only to the v2 API URL); wrong-token
+raw-state (API) `401`, correct-token raw-state (API) `200`, no-token
+raw-state `401` (API proof only — no token entered/screenshotted in the
+UI). Post-deletion smoke: heading + composer visible, 0 console errors,
+gated raw-state still `200` (correct) / `401` (wrong).
+
 ### Supervisor secret defect (history — old service)
 
 The original `supportai-supervisor-token:1` payload was **65 bytes**
@@ -395,11 +487,12 @@ review endpoints. This was a Task 6 creation wart, not a frontend bug.
 newline-free payload; the canonical `supportsos-api-v2` revisions reference
 `SUPPORTAI_SUPERVISOR_TOKEN` ← `supportai-supervisor-token:2`. Version 2
 payload is 64 bytes and its sha256 matches the trimmed local copy; version
-1 remains 65 bytes, is referenced by no canonical revision, and is
-**deprecated pending Step 5 disable** (command in Rollback & Cleanup;
-**not executed in this wave**). Operations reverification on the old
-service at the time passed (wrong-token `401`, correct-token flows,
-notes save, approve/reject, polling unlock).
+1 remains 65 bytes, is referenced by no canonical revision, and was
+**disabled in Step 5 at 2026-12-13T11:23:02Z** (verified: v1 `disabled`,
+v2 `enabled`; secret itself not deleted, v1 not destroyed). Operations
+reverification on the old service at the time passed (wrong-token `401`,
+correct-token flows, notes save, approve/reject, polling unlock), as did
+the Step 5 production API checks on v2.
 
 ## Post-preview hotfixes (2026-12-13, history)
 
@@ -420,15 +513,16 @@ notes save, approve/reject, polling unlock).
   previous digest `sha256:3b1d72a8…`) at
   `https://supportsos-api-v2-702251846711.asia-south1.run.app`.
   Vercel `NEXT_PUBLIC_API_URL` (Preview+Production) now points to the v2 URL.
-  The old `supportsos-api` service/revisions are deprecated leftovers —
-  do not point traffic at them (deletion approval-gated, Step 5 / Task 8).
+  The old `supportsos-api` service/revisions were deprecated leftovers —
+  **deleted in Step 5** (both representations; see "Deprecated old
+  service").
 - **Verified fixed preview:** `https://supportos-fpu8bfh1a-support-core-ai.vercel.app`
   — browser loop GREEN at 1280x720 / 1024x768 / 390x844 (no page scroll,
   no Failed-to-fetch, Operations + composer visible; welcome fits without
   internal scroll on desktop/small).
-- Production promotion + production-only CORS lock-down remain Step 5
-  (explicit approval pending). Step 5 should also decide old-service
-  deletion and defective secret v1 disable.
+- Production promotion + production-only CORS lock-down **executed in
+  Step 5 (2026-12-13)**, together with old-service deletion and
+  defective secret v1 disable — see the Step 5 section above.
 
 ## Rollback & Cleanup (Task 8 Step 2)
 
@@ -440,7 +534,8 @@ disable|destroy`, `gcloud help secrets delete`, `gcloud help billing
 budgets create`, `gcloud help logging read`, `vercel rollback --help`,
 `vercel promote --help`, `vercel inspect --help`, `gh api --help` + a
 read-only GHCR versions GET). Steps marked **UNEXECUTED** were shapes
-only — nothing below was run against production except where stated.
+only — nothing below was run against production except where stated
+(sections 5–6 record the Step 5 executions of 2026-12-13).
 All gcloud commands: attribution prefix
 `CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)"`,
 explicit `--project=supportos-demo --region=asia-south1` where the leaf
@@ -449,14 +544,16 @@ takes them, leaf `gcloud help <leaf>` first.
 ### 1. Cloud Run traffic rollback to a previous revision (canonical v2)
 
 Fastest rollback: shift 100% traffic back to the previous revision.
-Previous revision is `supportsos-api-v2-00002-kgz` (pre-leak-fix image,
-tightened CORS); `supportsos-api-v2-00001-trl` is one step older.
+Previous revision is `supportsos-api-v2-00003-td2` (leak-fix image,
+tightened preview CORS — note rolling back here re-allows preview
+origins); `supportsos-api-v2-00002-kgz` is one step older.
+Current revision is `supportsos-api-v2-00004-m66` (Step 5).
 
 ```bash
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
 gcloud run services update-traffic supportsos-api-v2 \
   --project=supportos-demo --region=asia-south1 \
-  --to-revisions=supportsos-api-v2-00002-kgz=100
+  --to-revisions=supportsos-api-v2-00003-td2=100
 ```
 
 Verify: `gcloud run services describe supportsos-api-v2 …` shows that
@@ -522,18 +619,22 @@ above is a rollback target while revisions 00001/00002 exist):
 gh api --method DELETE "users/Ajeesh25353646/packages/container/langchain-langraph-apps%2Fsupportos-api/versions/<version_id>"
 ```
 
-### 5. Secret revocation / disable (Step 5 — defective v1)
+### 5. Secret revocation / disable (Step 5 — defective v1) — EXECUTED (disable only)
 
 Shapes validated with `gcloud help secrets versions disable|destroy`
-and `gcloud help secrets delete`. **UNEXECUTED in this wave** — v1
-disable/destroy is a Step 5 action. Order matters: confirm no serving
-revision references v1 (canonical v2 uses `:2`; already verified), then
-disable, verify the app still passes gated checks, and only then destroy:
+and `gcloud help secrets delete`. **EXECUTED in Step 5 (2026-12-13),
+disable only:** v1 disabled at 11:23:02Z; verified v1 `disabled` / v2
+`enabled`, and gated raw-state still `200` (correct token) / `401`
+(wrong token) on canonical v2 afterwards. **Destroy was NOT executed**
+(not approved) and the secret itself was NOT deleted. Order that was
+followed: confirm no serving revision references v1 (canonical v2 uses
+`:2`), then disable, then verify gated checks:
 
 ```bash
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
 gcloud secrets versions disable 1 --secret=supportai-supervisor-token --project=supportos-demo
-# … verify gated raw-state still 200 on canonical v2 …
+# … verified: v1 disabled, v2 enabled, gated raw-state 200 on canonical v2 …
+# Destroy (NOT executed in Step 5):
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
 gcloud secrets versions destroy 1 --secret=supportai-supervisor-token --project=supportos-demo
 ```
@@ -544,24 +645,35 @@ appropriate while version 2 is live — only after a future token rotation
 retires v2 as well. Revoking the runtime SA's per-secret bindings is a
 separate IAM change; do not remove bindings for secrets still referenced.
 
-### 6. Old-service deletion (approval-gated — do not execute without approval)
+### 6. Old-service deletion — EXECUTED in Step 5 (approved, both representations)
 
-The deprecated `supportsos-api` service is deleted only with explicit
-Step 5 / Task 8 approval. **UNEXECUTED in this wave — do not run without
-that approval:**
+The deprecated `supportsos-api` service was deleted with explicit
+Step 5 approval. **EXECUTED 2026-12-13:** first the prescribed
+`gcloud run services delete` (11:24:41Z) removed the v2-API
+representation (`supportsos-api-00004-ntc`); the split v1 Knative
+representation (`supportsos-api-00005-x9w`) — invisible to
+`gcloud`/`beta`/`alpha` `services describe`, but present in
+`services list` and still serving the legacy hostname — was confirmed
+by a read-only v1 REST GET (UID matched the list entry) and deleted via
+the v1 Knative REST `DELETE` (11:29:48Z, HTTP 200). Afterwards the
+service list shows only `supportsos-api-v2` and both old URLs return
+`404`. For reference, the gcloud shape (already fully applied — do not
+re-run against `supportsos-api-v2` except for emergency takedown):
 
 ```bash
 CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
 gcloud run services delete supportos-api --project=supportos-demo --region=asia-south1 --quiet
 ```
 
-Before deleting: confirm (a) no traffic or DNS/frontends point at the old
-URLs (production aliases currently bake the old URL in their bundle —
-Step 5 promotion must replace that build first), and (b) the old
-service's supervisor-secret `:2` reference is no longer needed (secrets
-are shared project resources; deleting the service does not delete
-secrets). Canonical-service takedown (emergency) is the same leaf
-against `supportsos-api-v2` — see Budget guardrail.
+Preconditions that were confirmed before deleting: (a) no traffic or
+frontends point at the old URLs (Step 5 promotion replaced the
+production build first; its bundle + browser calls target only the v2
+URL), and (b) the old service's supervisor-secret `:2` reference is no
+longer needed (secrets are shared project resources; deleting the
+service does not delete secrets). Canonical-service takedown
+(emergency) is the same leaf against `supportsos-api-v2` — see Budget
+guardrail. If a same-named service ever must be recreated, note the
+v1/v2 split-plane hazard documented above.
 
 ### 7. Daily strict-zero-spend check (launch window)
 
