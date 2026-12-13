@@ -194,7 +194,7 @@ svg { display: block; }
 .route-node-copy { padding-top: 1px; }
 .route-node-copy strong { display: block; font-family: var(--display); font-size: 14px; font-weight: 600; }
 .route-node-copy p { margin: 5px 0 0; color: #d4dcff; font-size: 13px; line-height: 1.35; }
-.route-node-state { padding-top: 3px; color: #d4dcff; font-size: 12px; font-weight: 600; }
+.route-node-state { margin-top: 2px; padding: 7px 13px; color: #eef3ff; background: rgba(255,255,255,.13); border: 1px solid rgba(255,255,255,.24); border-radius: 999px; font-size: 13px; font-weight: 700; white-space: nowrap; }
 .route-node.complete .route-node-state { color: var(--mint); }
 .route-node.active .route-node-state, .route-node.review .route-node-state { color: var(--amber); }
 .route-note { position: relative; z-index: 1; display: flex; gap: 12px; align-items: flex-start; margin-top: auto; padding: 16px; color: #edf0ff; background: rgba(17,31,105,.25); border: 1px solid rgba(255,255,255,.14); border-radius: 15px; font-size: 13px; line-height: 1.45; }
