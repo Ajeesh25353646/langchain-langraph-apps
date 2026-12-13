@@ -141,8 +141,14 @@ def create_app(
     def config_for(ticket_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": ticket_id}}
 
-    def snapshot_for(ticket: TicketRecord) -> dict[str, Any]:
-        return build_snapshot(ticket, graph.get_state(config_for(ticket.id)))
+    def snapshot_for(
+        ticket: TicketRecord, include_supervisor_notes: bool = False
+    ) -> dict[str, Any]:
+        return build_snapshot(
+            ticket,
+            graph.get_state(config_for(ticket.id)),
+            include_supervisor_notes=include_supervisor_notes,
+        )
 
     def review_pending(ticket_id: str) -> bool:
         state = graph.get_state(config_for(ticket_id))
@@ -300,7 +306,7 @@ def create_app(
         require_supervisor(request)
         with tickets.execution_lock(ticket_id):
             ticket = tickets.save_supervisor_notes(ticket_id, payload.notes)
-            return snapshot_for(ticket)
+            return snapshot_for(ticket, include_supervisor_notes=True)
 
     @app.post("/api/tickets/{ticket_id}/review")
     def review_ticket(
@@ -320,6 +326,6 @@ def create_app(
                 Command(resume={"approved": payload.approved, "comment": payload.comment}),
                 config_for(ticket_id),
             )
-            return snapshot_for(ticket)
+            return snapshot_for(ticket, include_supervisor_notes=True)
 
     return app

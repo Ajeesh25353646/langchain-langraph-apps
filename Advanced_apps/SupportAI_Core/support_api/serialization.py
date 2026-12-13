@@ -124,6 +124,7 @@ def _review_details(state: StateSnapshotLike | None) -> tuple[bool, str | None]:
 def build_snapshot(
     ticket: TicketRecord,
     state: StateSnapshotLike | None,
+    include_supervisor_notes: bool = False,
 ) -> TicketSnapshot:
     values = state.values if state is not None else {}
     awaiting_review, reason = _review_details(state)
@@ -155,9 +156,13 @@ def build_snapshot(
             "next": list(state.next or ()) if state is not None else [],
             "awaitingReview": awaiting_review,
             "escalationNotes": reason,
-            "supervisorNotes": ticket.supervisor_notes
-            if ticket.supervisor_notes is not None
-            else values.get("supervisor_notes"),
+            "supervisorNotes": (
+                ticket.supervisor_notes
+                if ticket.supervisor_notes is not None
+                else values.get("supervisor_notes")
+            )
+            if include_supervisor_notes
+            else None,
         },
     }
 

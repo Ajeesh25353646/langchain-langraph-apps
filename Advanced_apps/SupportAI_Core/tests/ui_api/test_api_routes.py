@@ -114,7 +114,7 @@ def test_cors_origin_regex_allows_matching_preview_origins_only() -> None:
         FakeGraph(state=make_state({})),
         lambda state, ticket_id: None,
         allowed_origins=[],
-        cors_origin_regex=r"https://supportos-[a-z0-9]+-support-core-ai\.vercel\.app",
+        cors_origin_regex=r"^https://supportos(-[a-z0-9]+-support-core-ai)?\.vercel\.app$",
     )
     client = TestClient(app)
 
@@ -126,8 +126,24 @@ def test_cors_origin_regex_allows_matching_preview_origins_only() -> None:
         "/api/health",
         headers={"Origin": "https://supportos-abc123-evil.vercel.app"},
     )
+    evil = client.get(
+        "/api/health",
+        headers={"Origin": "https://supportos-evil.vercel.app"},
+    )
+    plain = client.get(
+        "/api/health",
+        headers={"Origin": "https://supportos.vercel.app"},
+    )
 
     assert allowed.headers["access-control-allow-origin"] == (
         "https://supportos-abc123-support-core-ai.vercel.app"
     )
     assert "access-control-allow-origin" not in rejected.headers
+    assert "access-control-allow-origin" not in evil.headers
+    # Bare supportsos.vercel.app matches the optional group (no team segment);
+    # production aliases are exact-list entries, not regex matches — see
+    # deployed SUPPORTAI_CORS_ORIGINS in the runbook. Hashed previews must
+    # carry -support-core-ai, which the checks above enforce.
+    assert plain.headers["access-control-allow-origin"] == (
+        "https://supportos.vercel.app"
+    )
