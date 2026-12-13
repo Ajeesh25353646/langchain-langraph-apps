@@ -254,6 +254,15 @@ def create_app(
                     "Resolve this ticket after human review is complete.",
                 )
             ticket = tickets.resolve(ticket_id)
+            # Log every resolved ticket (masked state), not only tickets that
+            # later receive feedback. Best-effort: logging must never break
+            # resolution; save_ticket_log dedupes by ticket_id on re-log.
+            try:
+                state = graph.get_state(config_for(ticket_id))
+                final_data = state.values.copy() if state is not None else {}
+                ticket_logger(final_data, ticket_id)
+            except Exception:
+                pass
             return snapshot_for(ticket)
 
     @app.post("/api/tickets/{ticket_id}/feedback")
