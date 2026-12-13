@@ -1,4 +1,4 @@
-# 🤖 SupportAI Core: Multi-Agent Support System
+# 🤖 SupportOS: Multi-Agent Customer Support Platform
 
 [![LangChain](https://img.shields.io/badge/LangChain-Enabled-blue.svg)](https://github.com/langchain-ai/langchain)
 [![LangGraph](https://img.shields.io/badge/LangGraph-Stateful-green.svg)](https://github.com/langchain-ai/langgraph)
@@ -26,7 +26,7 @@
 ## 📁 Repository Structure
 
 ```
-SupportAI_Core/
+SupportOS/
 ├── main.py                        # Active LangGraph state machine (10 nodes, Gemini 3.5 Flash-Lite)
 ├── streamlit_app.py               # Legacy dual-view UI (Customer Portal + Supervisor Dashboard)
 ├── logger.py                      # SQLite + JSONL dual persistence for ticket logging

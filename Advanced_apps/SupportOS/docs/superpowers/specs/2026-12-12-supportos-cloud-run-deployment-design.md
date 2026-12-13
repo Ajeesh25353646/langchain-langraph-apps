@@ -216,7 +216,7 @@ Rules:
 6. Build the linux/amd64 image on the approved host or fallback builder.
 7. Run container smoke tests with the real local provider path, measure image size and cold/warm/peak memory, then publish the secret-free image to public GHCR and record its digest.
 8. **Gate B — cloud credential/setup gate:** after interactive re-login, confirm Vercel account/team and create/link the dedicated Google project and billing account; configure the lowest configurable billing alert and spend cap, plus the manual takedown trigger for forecast paid usage; confirm region and secret injection method. The user performs interactive logins or provides credentials through the environment; secrets are not pasted into chat.
-9. Link/create the Vercel project for `Advanced_apps/SupportAI_Core/frontend` and record its production domain.
+9. Link/create the Vercel project for `Advanced_apps/SupportOS/frontend` and record its production domain.
 10. Deploy Cloud Run from the GHCR digest with the production Vercel origin in CORS and zero minimum instances.
 11. Deploy a Vercel **preview** with `NEXT_PUBLIC_API_URL` set to Cloud Run. Temporarily allow that exact preview origin only if needed for browser verification.
 12. Verify live cold start, customer streaming, fallback behavior, human review polling, supervisor authorization, approval/rejection, resolution, and feedback.

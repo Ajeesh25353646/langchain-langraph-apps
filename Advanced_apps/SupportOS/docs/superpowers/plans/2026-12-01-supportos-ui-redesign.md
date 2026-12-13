@@ -12,7 +12,7 @@
 
 ## Global Constraints
 
-- Work from `Advanced_apps/SupportAI_Core` unless a command says otherwise.
+- Work from `Advanced_apps/SupportOS` unless a command says otherwise.
 - Do not modify `main.py` or `streamlit_app.py`; reuse the compiled graph singleton through `api_server.py`.
 - Preserve the approved colors `#f1f5f4`, `#ffffff`, `#15272f`, `#354fc3`, `#f3c95d`, and `#a7e6cf`, and the Sora / Source Sans 3 / IBM Plex Mono roles.
 - No Tailwind or large UI framework; no fake analytics, global queue data, or emoji icons.

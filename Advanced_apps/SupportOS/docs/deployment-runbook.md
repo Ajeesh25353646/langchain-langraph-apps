@@ -284,7 +284,7 @@ secrets were verified preserved — file form replaces plain env only.)
 - `gh auth token | docker login ghcr.io -u Ajeesh25353646 --password-stdin`
   (token via stdin only; Docker daemon was already up, no restart needed)
 - `docker buildx build --progress=plain --platform linux/amd64 --load -f Dockerfile.api -t ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api:sha-24a435a .`
-  (from `Advanced_apps/SupportAI_Core`; heavy layers cached, only the
+  (from `Advanced_apps/SupportOS`; heavy layers cached, only the
   `support_api` layer rebuilt)
 - `docker push …:sha-24a435a` → digest
   `sha256:ae85dc1fb6502444836997a662b429a2c19911b517a213f719b5d027a445a183`;
@@ -329,7 +329,7 @@ Production promotion (Step 5) NOT executed — pending explicit approval.
 | Vercel CLI | 69.1.0, authenticated (no `--token` used anywhere) |
 | Team / scope | `support-core-ai` (Hobby) — sole team; all commands used `--scope support-core-ai` |
 | Project | `supportos` (`prj_HwUDyYKGvui8aJsxCXJlBLWr11ob`), created by linking the frontend directory |
-| Linked dir | `Advanced_apps/SupportAI_Core/frontend` (`.vercel/project.json` created locally; `frontend/.vercel/` gitignored, never committed) |
+| Linked dir | `Advanced_apps/SupportOS/frontend` (`.vercel/project.json` created locally; `frontend/.vercel/` gitignored, never committed) |
 | GitHub connection | Link reported: add a Login Connection first (400) — no git-push deploys; CLI deploy from the frontend directory used instead |
 | Env var | `NEXT_PUBLIC_API_URL` = canonical v2 URL `https://supportsos-api-v2-702251846711.asia-south1.run.app`, Config type, Preview+Production (stdin-based `vercel env add`; public value, no secrets in frontend env) |
 | Earlier preview deployment | `dpl_HeYKDvqXfaKbnyhyEewNzrRSxrtq`, target `preview`, Ready (build 11s); URL `https://supportos-ns9jv5s2k-support-core-ai.vercel.app` |

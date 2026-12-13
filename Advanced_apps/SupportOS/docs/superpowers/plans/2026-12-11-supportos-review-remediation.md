@@ -8,11 +8,11 @@
 
 **Tech Stack:** Python, FastAPI, LangGraph, pytest, Next.js App Router, React, TypeScript, Vitest, Testing Library, Playwright.
 
-**Spec:** `Advanced_apps/SupportAI_Core/docs/superpowers/specs/2026-12-01-supportos-ui-redesign-design.md`, as supplemented by the dated remediation decisions in this plan.
+**Spec:** `Advanced_apps/SupportOS/docs/superpowers/specs/2026-12-01-supportos-ui-redesign-design.md`, as supplemented by the dated remediation decisions in this plan.
 
 ## Global Constraints
 
-- Work from `Advanced_apps/SupportAI_Core` unless a command says otherwise.
+- Work from `Advanced_apps/SupportOS` unless a command says otherwise.
 - Base implementation is `aa154b3`; do not redo the hydration cleanup (`c684d52`) or ticket-creation rejection handling (`aa154b3`).
 - Preserve the current visuals exactly for this remediation: keep `#f3c95d`, keep 40px navigation/retry targets, and do not apply the tested `#f5d06f`/44px variant.
 - Human review is a temporary hold, not resolution. Approval or rejection returns the ticket to active; resolution remains the customer’s explicit action and then shows the existing feedback panel.
@@ -449,8 +449,8 @@ git commit -m "fix: hold conversations during human review"
 ### Task 6: Record the decisions and run the full verification gates
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/docs/superpowers/specs/2026-12-01-supportos-ui-redesign-design.md`
-- Modify: `Advanced_apps/SupportAI_Core/README.md` only if the implemented lifecycle text differs from the current limitation wording
+- Modify: `Advanced_apps/SupportOS/docs/superpowers/specs/2026-12-01-supportos-ui-redesign-design.md`
+- Modify: `Advanced_apps/SupportOS/README.md` only if the implemented lifecycle text differs from the current limitation wording
 
 **Interfaces:**
 - Consumes: Tasks 1–5 behavior and tests.
@@ -468,7 +468,7 @@ Append a dated “Review Remediation Decisions (2026-12-11)” subsection statin
 
 - [ ] **Step 2: Run every deterministic gate**
 
-From `Advanced_apps/SupportAI_Core` with the project Python environment active:
+From `Advanced_apps/SupportOS` with the project Python environment active:
 
 Run: `python -m pytest tests/ui_api tests/test_retry_evaluator.py -q`
 

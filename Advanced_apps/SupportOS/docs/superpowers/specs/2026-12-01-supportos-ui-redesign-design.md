@@ -2,7 +2,7 @@
 
 Date: 2026-12-01
 Status: Approved visual direction and architecture
-Project: `Advanced_apps/SupportAI_Core`
+Project: `Advanced_apps/SupportOS`
 
 ## Intent
 

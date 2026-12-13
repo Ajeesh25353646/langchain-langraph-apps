@@ -8,12 +8,12 @@
 
 **Tech Stack:** Python 3.12, FastAPI, Uvicorn, LangGraph, Docker, GHCR, Google Cloud Run, Vercel, Next.js 16, Vitest, pytest, Playwright/manual browser verification.
 
-**Spec:** `Advanced_apps/SupportAI_Core/docs/superpowers/specs/2026-12-12-supportos-cloud-run-deployment-design.md`
+**Spec:** `Advanced_apps/SupportOS/docs/superpowers/specs/2026-12-12-supportos-cloud-run-deployment-design.md`
 
 ## Global Constraints
 
 - Branch: `feat/supportos-deployment` from `master` at `3a1ec91`.
-- Frontend root for Vercel: `Advanced_apps/SupportAI_Core/frontend`.
+- Frontend root for Vercel: `Advanced_apps/SupportOS/frontend`.
 - Backend image: public GHCR, secret-free, deployed by immutable digest.
 - Cloud Run starting shape: 1 vCPU / 4 GiB, min instances `0`, max instances `1`, timeout `900`, one Uvicorn worker on `0.0.0.0:$PORT`.
 - Preferred region: `asia-south1` if validated as available/suitable at Gate B; otherwise record the approved alternative.
@@ -39,19 +39,19 @@
 
 ## File Structure
 
-- `Advanced_apps/SupportAI_Core/support_api/errors.py` — safe API error types, including unauthorized/capacity errors.
-- `Advanced_apps/SupportAI_Core/support_api/app.py` — FastAPI app factory, CORS, supervisor guard, bounded run admission, shared executor.
-- `Advanced_apps/SupportAI_Core/support_api/registry.py` — per-ticket metadata and timed execution/lifecycle locks.
-- `Advanced_apps/SupportAI_Core/support_api/streaming.py` — SSE bridge; accepts a shared bounded executor.
-- `Advanced_apps/SupportAI_Core/support_api/pinecone_guard.py` — pure fail-fast check for the expected existing index.
-- `Advanced_apps/SupportAI_Core/main.py` — retriever setup; uses the Pinecone guard when production expectation is enabled.
-- `Advanced_apps/SupportAI_Core/frontend/lib/api.ts` — browser API client and stored supervisor-token plumbing.
-- `Advanced_apps/SupportAI_Core/frontend/components/operations/OperationsDashboard.tsx` — supervisor token entry UI.
-- `Advanced_apps/SupportAI_Core/requirements-api.txt` — pinned API runtime dependencies without Streamlit.
-- `Advanced_apps/SupportAI_Core/Dockerfile.api` — production ASGI image; legacy `Dockerfile` remains untouched.
-- `Advanced_apps/SupportAI_Core/.dockerignore` — exclude frontend and local artifacts from the API build context.
-- `Advanced_apps/SupportAI_Core/docs/deployment-runbook.md` — recorded IDs, URLs, digest, checks, rollback, cleanup; never secrets.
-- `Advanced_apps/SupportAI_Core/.gitignore` — ignore local Vercel link state.
+- `Advanced_apps/SupportOS/support_api/errors.py` — safe API error types, including unauthorized/capacity errors.
+- `Advanced_apps/SupportOS/support_api/app.py` — FastAPI app factory, CORS, supervisor guard, bounded run admission, shared executor.
+- `Advanced_apps/SupportOS/support_api/registry.py` — per-ticket metadata and timed execution/lifecycle locks.
+- `Advanced_apps/SupportOS/support_api/streaming.py` — SSE bridge; accepts a shared bounded executor.
+- `Advanced_apps/SupportOS/support_api/pinecone_guard.py` — pure fail-fast check for the expected existing index.
+- `Advanced_apps/SupportOS/main.py` — retriever setup; uses the Pinecone guard when production expectation is enabled.
+- `Advanced_apps/SupportOS/frontend/lib/api.ts` — browser API client and stored supervisor-token plumbing.
+- `Advanced_apps/SupportOS/frontend/components/operations/OperationsDashboard.tsx` — supervisor token entry UI.
+- `Advanced_apps/SupportOS/requirements-api.txt` — pinned API runtime dependencies without Streamlit.
+- `Advanced_apps/SupportOS/Dockerfile.api` — production ASGI image; legacy `Dockerfile` remains untouched.
+- `Advanced_apps/SupportOS/.dockerignore` — exclude frontend and local artifacts from the API build context.
+- `Advanced_apps/SupportOS/docs/deployment-runbook.md` — recorded IDs, URLs, digest, checks, rollback, cleanup; never secrets.
+- `Advanced_apps/SupportOS/.gitignore` — ignore local Vercel link state.
 - Conditional only: `.github/workflows/supportos-api-image.yml` at repo root if the local host cannot build safely.
 
 ---
@@ -59,9 +59,9 @@
 ### Task 1: Backend supervisor authorization
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/support_api/errors.py`
-- Modify: `Advanced_apps/SupportAI_Core/support_api/app.py:43-59,119-125,227-248`
-- Test: `Advanced_apps/SupportAI_Core/tests/ui_api/test_supervisor_auth.py`
+- Modify: `Advanced_apps/SupportOS/support_api/errors.py`
+- Modify: `Advanced_apps/SupportOS/support_api/app.py:43-59,119-125,227-248`
+- Test: `Advanced_apps/SupportOS/tests/ui_api/test_supervisor_auth.py`
 
 **Interfaces:**
 - Consumes: existing `create_app(graph, ticket_logger, allowed_origins=None, registry=None)`, `FakeGraph`, `make_state`, `TicketRegistry`.
@@ -82,7 +82,7 @@ Assert missing/wrong/unset returns `401` with code `supervisor_unauthorized`, no
 
 - [ ] **Step 2: Run tests to verify failure**
 
-Run from `Advanced_apps/SupportAI_Core`: `python -m pytest tests/ui_api/test_supervisor_auth.py -v`
+Run from `Advanced_apps/SupportOS`: `python -m pytest tests/ui_api/test_supervisor_auth.py -v`
 Expected: FAIL because supervisor routes currently succeed without a token and `UnauthorizedError`/`supervisor_token` do not exist.
 
 - [ ] **Step 3: Implement the guard in `errors.py` and `app.py`**
@@ -105,17 +105,17 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/support_api/errors.py Advanced_apps/SupportAI_Core/support_api/app.py Advanced_apps/SupportAI_Core/tests/ui_api/test_supervisor_auth.py
+git add Advanced_apps/SupportOS/support_api/errors.py Advanced_apps/SupportOS/support_api/app.py Advanced_apps/SupportOS/tests/ui_api/test_supervisor_auth.py
 git commit -m "feat(supportos): require supervisor token for operations routes"
 ```
 
 ### Task 2: Frontend supervisor token plumbing
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/frontend/lib/api.ts`
-- Modify: `Advanced_apps/SupportAI_Core/frontend/components/operations/OperationsDashboard.tsx`
-- Test: `Advanced_apps/SupportAI_Core/frontend/lib/api.test.ts`
-- Test: `Advanced_apps/SupportAI_Core/frontend/components/operations/OperationsDashboard.test.tsx`
+- Modify: `Advanced_apps/SupportOS/frontend/lib/api.ts`
+- Modify: `Advanced_apps/SupportOS/frontend/components/operations/OperationsDashboard.tsx`
+- Test: `Advanced_apps/SupportOS/frontend/lib/api.test.ts`
+- Test: `Advanced_apps/SupportOS/frontend/components/operations/OperationsDashboard.test.tsx`
 
 **Interfaces:**
 - Consumes: Task 1 contract `Authorization: Bearer <token>` on supervisor routes only.
@@ -149,19 +149,19 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/frontend/lib/api.ts Advanced_apps/SupportAI_Core/frontend/lib/api.test.ts Advanced_apps/SupportAI_Core/frontend/components/operations/OperationsDashboard.tsx Advanced_apps/SupportAI_Core/frontend/components/operations/OperationsDashboard.test.tsx
+git add Advanced_apps/SupportOS/frontend/lib/api.ts Advanced_apps/SupportOS/frontend/lib/api.test.ts Advanced_apps/SupportOS/frontend/components/operations/OperationsDashboard.tsx Advanced_apps/SupportOS/frontend/components/operations/OperationsDashboard.test.tsx
 git commit -m "feat(supportos): add operations supervisor token flow"
 ```
 
 ### Task 3: Bounded aggregate execution and timed locks
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/support_api/errors.py`
-- Modify: `Advanced_apps/SupportAI_Core/support_api/registry.py:28-65`
-- Modify: `Advanced_apps/SupportAI_Core/support_api/streaming.py:222-280`
-- Modify: `Advanced_apps/SupportAI_Core/support_api/app.py:43-59,127-171`
-- Test: `Advanced_apps/SupportAI_Core/tests/ui_api/test_registry.py`
-- Test: `Advanced_apps/SupportAI_Core/tests/ui_api/test_capacity.py`
+- Modify: `Advanced_apps/SupportOS/support_api/errors.py`
+- Modify: `Advanced_apps/SupportOS/support_api/registry.py:28-65`
+- Modify: `Advanced_apps/SupportOS/support_api/streaming.py:222-280`
+- Modify: `Advanced_apps/SupportOS/support_api/app.py:43-59,127-171`
+- Test: `Advanced_apps/SupportOS/tests/ui_api/test_registry.py`
+- Test: `Advanced_apps/SupportOS/tests/ui_api/test_capacity.py`
 
 **Interfaces:**
 - Consumes: Task 1 `create_app` signature and existing per-ticket `try_acquire_execution`/`release_execution`.
@@ -196,16 +196,16 @@ Expected: PASS with no hanging lock/capacity tests.
 - [ ] **Step 7: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/support_api/errors.py Advanced_apps/SupportAI_Core/support_api/registry.py Advanced_apps/SupportAI_Core/support_api/streaming.py Advanced_apps/SupportAI_Core/support_api/app.py Advanced_apps/SupportAI_Core/tests/ui_api/test_registry.py Advanced_apps/SupportAI_Core/tests/ui_api/test_capacity.py
+git add Advanced_apps/SupportOS/support_api/errors.py Advanced_apps/SupportOS/support_api/registry.py Advanced_apps/SupportOS/support_api/streaming.py Advanced_apps/SupportOS/support_api/app.py Advanced_apps/SupportOS/tests/ui_api/test_registry.py Advanced_apps/SupportOS/tests/ui_api/test_capacity.py
 git commit -m "feat(supportos): bound graph concurrency and lock waits"
 ```
 
 ### Task 4: Pinecone expected-index fail-fast guard
 
 **Files:**
-- Create: `Advanced_apps/SupportAI_Core/support_api/pinecone_guard.py`
-- Modify: `Advanced_apps/SupportAI_Core/main.py:306-343`
-- Test: `Advanced_apps/SupportAI_Core/tests/ui_api/test_pinecone_guard.py`
+- Create: `Advanced_apps/SupportOS/support_api/pinecone_guard.py`
+- Modify: `Advanced_apps/SupportOS/main.py:306-343`
+- Test: `Advanced_apps/SupportOS/tests/ui_api/test_pinecone_guard.py`
 
 **Interfaces:**
 - Consumes: existing `index_name = "support-kb-bge-base-768-v2"` and `pc.list_indexes()` shape already used in `main.py`.
@@ -232,16 +232,16 @@ Expected: PASS; no test imports the heavyweight `main.py` graph module.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/support_api/pinecone_guard.py Advanced_apps/SupportAI_Core/main.py Advanced_apps/SupportAI_Core/tests/ui_api/test_pinecone_guard.py
+git add Advanced_apps/SupportOS/support_api/pinecone_guard.py Advanced_apps/SupportOS/main.py Advanced_apps/SupportOS/tests/ui_api/test_pinecone_guard.py
 git commit -m "feat(supportos): fail fast on missing production Pinecone index"
 ```
 
 ### Task 5: ASGI container image and local smoke/measurement
 
 **Files:**
-- Create: `Advanced_apps/SupportAI_Core/requirements-api.txt`
-- Create: `Advanced_apps/SupportAI_Core/Dockerfile.api`
-- Modify: `Advanced_apps/SupportAI_Core/.dockerignore`
+- Create: `Advanced_apps/SupportOS/requirements-api.txt`
+- Create: `Advanced_apps/SupportOS/Dockerfile.api`
+- Modify: `Advanced_apps/SupportOS/.dockerignore`
 - Test: container build/smoke commands below; no committed test file for the image itself.
 
 **Interfaces:**
@@ -277,7 +277,7 @@ Record the resolved CPU torch version from the build log in the Task 6 runbook.
 
 - [ ] **Step 3: Build the exact image**
 
-Run from `Advanced_apps/SupportAI_Core`: `docker buildx build --platform linux/amd64 -f Dockerfile.api -t ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api:sha-<short-from-git-rev-parse--short-HEAD> .`
+Run from `Advanced_apps/SupportOS`: `docker buildx build --platform linux/amd64 -f Dockerfile.api -t ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api:sha-<short-from-git-rev-parse--short-HEAD> .`
 Expected: PASS without CUDA torch packages or local `.env` files in layers/context.
 
 - [ ] **Step 4: Smoke-test and measure**
@@ -287,14 +287,14 @@ Run the image with the Gate A env file mounted/passed by the builder environment
 - [ ] **Step 5: Commit image definition**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/requirements-api.txt Advanced_apps/SupportAI_Core/Dockerfile.api Advanced_apps/SupportAI_Core/.dockerignore
+git add Advanced_apps/SupportOS/requirements-api.txt Advanced_apps/SupportOS/Dockerfile.api Advanced_apps/SupportOS/.dockerignore
 git commit -m "build(supportos): add production ASGI container image"
 ```
 
 ### Task 6: Publish GHCR image and deploy Cloud Run in a dedicated project
 
 **Files:**
-- Create: `Advanced_apps/SupportAI_Core/docs/deployment-runbook.md`
+- Create: `Advanced_apps/SupportOS/docs/deployment-runbook.md`
 - Conditional create: `.github/workflows/supportos-api-image.yml` only if Task 5 Gate A triggers the GitHub Actions fallback.
 - No application code changes in this task.
 
@@ -304,7 +304,7 @@ git commit -m "build(supportos): add production ASGI container image"
 
 - [ ] **Step 1: Publish the image**
 
-Local path: log in to GHCR using a packages-scoped token supplied through the environment/`docker login --password-stdin`, push the Task 5 tag, then record the digest with `docker buildx imagetools inspect ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api@sha256:<digest>`. Fallback path: add a `workflow_dispatch` workflow with `contents: read` and `packages: write`, building `Advanced_apps/SupportAI_Core/Dockerfile.api` for linux/amd64 and outputting the digest; obtain user approval before pushing that workflow.
+Local path: log in to GHCR using a packages-scoped token supplied through the environment/`docker login --password-stdin`, push the Task 5 tag, then record the digest with `docker buildx imagetools inspect ghcr.io/ajeesh25353646/langchain-langraph-apps/supportos-api@sha256:<digest>`. Fallback path: add a `workflow_dispatch` workflow with `contents: read` and `packages: write`, building `Advanced_apps/SupportOS/Dockerfile.api` for linux/amd64 and outputting the digest; obtain user approval before pushing that workflow.
 
 - [ ] **Step 2: Validate every `gcloud` leaf command before use**
 
@@ -329,8 +329,8 @@ Write `docs/deployment-runbook.md` with project ID, region, service URL, GHCR di
 ### Task 7: Vercel preview/production and live browser verification
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/.gitignore`
-- Modify: `Advanced_apps/SupportAI_Core/docs/deployment-runbook.md`
+- Modify: `Advanced_apps/SupportOS/.gitignore`
+- Modify: `Advanced_apps/SupportOS/docs/deployment-runbook.md`
 - No committed Vercel link files.
 
 **Interfaces:**
@@ -343,7 +343,7 @@ Install/use Vercel CLI at Gate B. From the repo, check `git remote get-url origi
 
 - [ ] **Step 2: Link the frontend project and record production domain**
 
-Link `Advanced_apps/SupportAI_Core/frontend` to Vercel, preferring repo-based linking if it correctly maps the subdirectory; otherwise link the frontend directory as its own project. Add `frontend/.vercel/` to `Advanced_apps/SupportAI_Core/.gitignore`. Record the production domain in the runbook.
+Link `Advanced_apps/SupportOS/frontend` to Vercel, preferring repo-based linking if it correctly maps the subdirectory; otherwise link the frontend directory as its own project. Add `frontend/.vercel/` to `Advanced_apps/SupportOS/.gitignore`. Record the production domain in the runbook.
 
 - [ ] **Step 3: Set frontend API URL and deploy preview**
 
@@ -364,14 +364,14 @@ Check Vercel Hobby usage and Google billing/forecast/quota pages. If paid usage 
 - [ ] **Step 7: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/.gitignore Advanced_apps/SupportAI_Core/docs/deployment-runbook.md
+git add Advanced_apps/SupportOS/.gitignore Advanced_apps/SupportOS/docs/deployment-runbook.md
 git commit -m "docs(supportos): record Vercel and Cloud Run deployment"
 ```
 
 ### Task 8: Rollback, cleanup, and cost-audit runbook completion
 
 **Files:**
-- Modify: `Advanced_apps/SupportAI_Core/docs/deployment-runbook.md`
+- Modify: `Advanced_apps/SupportOS/docs/deployment-runbook.md`
 
 **Interfaces:**
 - Consumes: Tasks 6–7 recorded project, service, revision, digest, URLs, and budget/cap IDs.
@@ -397,6 +397,6 @@ Expected: PASS. Record the live URLs and verification date in the runbook.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add Advanced_apps/SupportAI_Core/docs/deployment-runbook.md
+git add Advanced_apps/SupportOS/docs/deployment-runbook.md
 git commit -m "docs(supportos): complete deployment rollback and cleanup runbook"
 ```
