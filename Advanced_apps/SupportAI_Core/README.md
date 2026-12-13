@@ -16,6 +16,13 @@
   <a href="https://github.com/Ajeesh25353646/langchain-langraph-apps"><b>💻 GitHub</b></a>
 </p>
 
+## 🌐 Live Demo (Powered by Google Cloud (GCP))
+
+<p align="center">
+  <a href="https://supportos-fx0kxac2w-support-core-ai.vercel.app"><img src="docs/images/supportos-live.png" alt="SupportOS Customer Studio — live demo on Google Cloud" width="100%"></a>
+  <br><em><a href="https://supportos-fx0kxac2w-support-core-ai.vercel.app">Open the live demo→</a></em>
+</p>
+
 ## 📁 Repository Structure
 
 ```
