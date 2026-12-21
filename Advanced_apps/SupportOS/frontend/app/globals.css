@@ -368,3 +368,44 @@ svg { display: block; }
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Phase 3 voice channel: start/end call bar above the composer */
+.voice-call-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  margin-top: 14px;
+  padding: 13px 16px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: var(--shadow);
+}
+.voice-call-bar-active { background: var(--cobalt-soft); border-color: var(--cobalt); }
+.voice-call-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.voice-call-copy strong { font-family: var(--display); font-size: 14px; font-weight: 600; color: var(--ink); }
+.voice-call-copy span { color: var(--muted); font-size: 13px; line-height: 1.4; }
+.voice-call-bar-active .voice-call-copy span { color: var(--ink); }
+.voice-call-copy .voice-call-hint { color: var(--muted); font-size: 12px; }
+.voice-button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 0 0 auto;
+  min-height: 44px;
+  padding: 10px 16px;
+  color: #fff;
+  background: var(--cobalt);
+  border: 0;
+  border-radius: 12px;
+  font-weight: 600;
+  transition: background 180ms ease, transform 180ms ease;
+}
+.voice-button:hover:not(:disabled) { background: var(--cobalt-dark); transform: translateY(-1px); }
+.voice-button svg { width: 17px; height: 17px; }
+.voice-button-end { background: var(--danger); }
+.voice-button-end:hover:not(:disabled) { background: #8a3529; }
+@media (max-width: 640px) {
+  .voice-call-bar { align-items: stretch; flex-direction: column; }
+}

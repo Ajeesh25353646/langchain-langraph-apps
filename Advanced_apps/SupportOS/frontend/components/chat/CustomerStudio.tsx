@@ -11,6 +11,7 @@ import { useTicketController } from "@/hooks/useTicketController";
 import { Composer } from "./Composer";
 import { MessageList } from "./MessageList";
 import { ResolutionPanel } from "./ResolutionPanel";
+import { VoiceCallButton } from "./VoiceCallButton";
 
 const PROMPTS = [
   {
@@ -172,6 +173,14 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
                   </button>
                 )}
               </div>
+            )}
+
+            {!isResolved && (
+              <VoiceCallButton
+                ticketId={ticketId}
+                disabled={awaitingReview || actionPending || run.status === "running"}
+                onCallEnded={() => void reload({ silent: true })}
+              />
             )}
 
             {!isResolved && (

@@ -340,6 +340,22 @@ NEXT_PUBLIC_API_URL=http://localhost:8000 npm --prefix frontend run dev
 SUPPORTAI_CORS_ORIGINS=http://localhost:3000,http://127.0.0.1:3000 uvicorn api_server:app --reload --port 8000
 ```
 
+### Voice calls (Phase 3)
+
+A Pipecat voice service in `voice/` adds browser WebRTC calls into the same SupportOS brain and ticket timeline. Customer Studio shows a **Start voice call** bar above the composer; browser audio streams to STT, the transcript is posted to `POST /api/tickets/{id}/messages`, and the graph answer is spoken back with TTS. Provider chains with local fallbacks (chosen from the vendor spike, see `voice/README.md`):
+
+- STT: Deepgram Nova-3 → Groq Whisper → local faster-whisper
+- TTS: ElevenLabs Flash v2.5 → Cartesia Sonic → local Kokoro (ONNX)
+- Turn detection: Pipecat Smart-Turn + Silero VAD; user speech interrupts playback and stale answers are dropped.
+
+```bash
+pip install -r voice/requirements-voice.txt
+python -m voice   # voice service on :8100; SUPPORTOS_BRAIN_URL points at the API
+NEXT_PUBLIC_VOICE_API_URL=http://localhost:8100 npm --prefix frontend run dev
+```
+
+Voice env vars: `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY` (optional `ELEVENLABS_VOICE_ID`), `CARTESIA_API_KEY`/`CARTESIA_VOICE_ID`, `SUPPORTOS_BRAIN_URL`, `SUPPORTOS_VOICE_CORS_ORIGINS`, `NEXT_PUBLIC_VOICE_API_URL`. With no keys the service still runs on local Whisper + Kokoro (slow CPU fallback). `GET /api/health` lists the active chain.
+
 **State limitation:** the graph uses in-memory `MemorySaver` and the ticket registry (resolution/feedback status and supervisor notes) is also in-memory. Use one API process and expect ticket state to be lost on restart. This interface does not add production authentication or multi-replica session support.
 
 ### Verify SupportOS
