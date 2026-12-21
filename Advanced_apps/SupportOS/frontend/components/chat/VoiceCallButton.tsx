@@ -70,7 +70,7 @@ export function VoiceCallButton({ ticketId, disabled = false, onCallEnded }: Voi
         <span>{copy}</span>
         {state === "error" && (
           <span className="voice-call-hint">
-            Voice service: {VOICE_API_URL}. Is the voice server running?
+            Check microphone permission and that the voice service ({VOICE_API_URL}) is running.
           </span>
         )}
       </div>
