@@ -332,6 +332,7 @@ Environment configuration:
 
 - `NEXT_PUBLIC_API_URL` - browser API base URL, default `http://localhost:8000`.
 - `SUPPORTAI_CORS_ORIGINS` - comma-separated exact frontend origins, default `http://localhost:3000,http://127.0.0.1:3000`.
+- `SUPPORTAI_SUPERVISOR_TOKEN` - backend token for privileged Operations actions (Raw state, supervisor notes, approve/reject review). **Demo token: `supportos-demo`** — set it in `.env` on the API, then paste the same value into the Supervisor token box on `/operations?ticket=…`. Customer Studio needs no token.
 
 For example:
 
