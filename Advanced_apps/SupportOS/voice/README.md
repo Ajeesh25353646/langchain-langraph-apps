@@ -70,6 +70,11 @@ set to the open ticket, so spoken turns land in that same ticket.
 
 ## Tests
 
+Install in a **separate venv / service** from the text API: `requirements-api.txt` pins
+`sentence-transformers==3.1.0` (numpy<2) while `pipecat-ai[kokoro]` requires numpy>=2, so
+the two dependency sets do not resolve together in one environment (the voice service is
+its own process anyway).
+
 ```bash
 pip install -r voice/requirements-voice.txt
 pytest tests/voice -q
