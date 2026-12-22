@@ -76,6 +76,58 @@ describe("useTicketController", () => {
     expect(result.current.messages).toHaveLength(2);
   });
 
+  it("recovers a missing URL ticket by creating a fresh conversation", async () => {
+    vi.mocked(api.getTicket).mockRejectedValue(
+      new api.ApiClientError(404, "unknown_ticket", "Ticket not found."),
+    );
+    vi.mocked(api.createTicket).mockResolvedValue(
+      makeSnapshot({ id: secondTicketId }),
+    );
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: true }),
+      { wrapper: StrictWrapper },
+    );
+
+    await waitFor(() => expect(result.current.ticketId).toBe(secondTicketId));
+
+    expect(api.getTicket).toHaveBeenCalledWith(TEST_TICKET_ID);
+    expect(api.createTicket).toHaveBeenCalledTimes(1);
+    expect(result.current.snapshot?.ticket.id).toBe(secondTicketId);
+    expect(result.current.error).toBeNull();
+    expect(result.current.canRetry).toBe(false);
+    expect(result.current.loading).toBe(false);
+  });
+
+  it("keeps the real error when loading a URL ticket fails for a non-404 reason", async () => {
+    vi.mocked(api.getTicket).mockRejectedValue(
+      new api.ApiClientError(503, "unavailable", "Support service is unavailable."),
+    );
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: true }),
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe("Support service is unavailable.");
+    expect(api.createTicket).not.toHaveBeenCalled();
+    expect(result.current.ticketId).toBe(TEST_TICKET_ID);
+  });
+
+  it("does not auto-create a replacement when autoCreate is disabled", async () => {
+    vi.mocked(api.getTicket).mockRejectedValue(
+      new api.ApiClientError(404, "unknown_ticket", "Ticket not found."),
+    );
+    const { result } = renderHook(
+      () => useTicketController({ initialTicketId: TEST_TICKET_ID, autoCreate: false }),
+    );
+
+    await waitFor(() => expect(result.current.loading).toBe(false));
+
+    expect(result.current.error).toBe("Ticket not found.");
+    expect(api.createTicket).not.toHaveBeenCalled();
+    expect(result.current.ticketId).toBe(TEST_TICKET_ID);
+  });
+
   it("adds an optimistic user message and replaces it with the final snapshot", async () => {
     let onEvent: ((event: SupportStreamEvent) => void) | undefined;
     vi.mocked(api.sendMessage).mockImplementation((_id, _message, callback) => {

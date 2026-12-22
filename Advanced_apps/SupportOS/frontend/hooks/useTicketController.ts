@@ -58,6 +58,10 @@ function isAbortError(error: unknown): boolean {
   return error instanceof DOMException && error.name === "AbortError";
 }
 
+function isMissingTicketError(error: unknown): boolean {
+  return error instanceof ApiClientError && error.status === 404;
+}
+
 function invalidSnapshotError(): ApiClientError {
   return new ApiClientError(
     500,
@@ -175,6 +179,16 @@ export function useTicketController({
             applySnapshot(next);
           }
         } catch (reason) {
+          if (
+            autoCreate &&
+            snapshotRef.current === null &&
+            isMissingTicketError(reason)
+          ) {
+            // A stale ticket link (for example after the demo API restarted)
+            // starts a fresh conversation instead of stranding the customer.
+            void create().catch(() => undefined);
+            return;
+          }
           if (!options?.silent && generationRef.current === generation) {
             setError(errorMessage(reason));
           }
@@ -192,7 +206,7 @@ export function useTicketController({
       });
       return promise;
     },
-    [applySnapshot],
+    [applySnapshot, autoCreate, create],
   );
 
   useEffect(() => {

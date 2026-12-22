@@ -59,3 +59,25 @@ test("new conversation reports creation failures without an unhandled rejection"
   await expect(page.getByRole("alert").filter({ hasText: "Failed to fetch" })).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+test("a stale ticket link recovers into a fresh conversation", async ({ page }) => {
+  const errors = watchPageErrors(page);
+  const ticketId = "11111111-1111-4111-8111-111111111111";
+  await mockSupportApi(page);
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.url().includes("/api/tickets")) {
+      requests.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    }
+  });
+
+  await page.goto("/?ticket=00000000-0000-4000-8000-000000000000");
+
+  await expect(page).toHaveURL(new RegExp(`ticket=${ticketId}`));
+  await expect(page.getByRole("heading", { name: "What can we sort out today?" })).toBeVisible();
+  await expect(page.locator(".inline-error")).toHaveCount(0);
+  await expect(page.getByText("Ticket not found.")).toHaveCount(0);
+  await expect(page.locator(".ticket-pill strong")).toContainText("1111-1111");
+  expect(requests.filter((item) => item === "POST /api/tickets")).toHaveLength(1);
+  expect(errors).toEqual([]);
+});
