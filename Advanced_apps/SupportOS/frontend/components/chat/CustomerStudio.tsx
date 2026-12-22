@@ -95,7 +95,7 @@ export function CustomerStudio({ initialTicketId = null }: { initialTicketId?: s
         <div className="page-loading" role="status">Loading your support workspace…</div>
       ) : (
         <main className="customer-grid">
-          <div className="studio">
+          <div className={`studio${showWelcome ? " studio-welcome" : ""}`}>
             {showWelcome ? (
               <div className="welcome-panel">
                 <div className="hero-copy">
