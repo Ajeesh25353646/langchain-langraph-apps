@@ -122,7 +122,20 @@ export function runReducer(state: RunState, action: RunAction): RunState {
     return { ...state, draftAnswer: action.data.message.content };
   }
   if (action.name === "snapshot") {
-    return { ...stateFromSnapshot(action.data.snapshot), error: null };
+    const fromSnapshot = stateFromSnapshot(action.data.snapshot);
+    const nodeStates = { ...fromSnapshot.nodeStates };
+    for (const node of SUPPORT_NODES) {
+      const snapshotStatus = fromSnapshot.nodeStates[node];
+      const observedStatus = state.nodeStates[node];
+      if (node === "human_review" && fromSnapshot.status !== "review") {
+        nodeStates[node] = snapshotStatus;
+      } else if (snapshotStatus === "unknown" && observedStatus !== "idle" && observedStatus !== "unknown") {
+        // A finished-run snapshot only knows "respond"; keep the stages we
+        // actually observed complete/active during this live run.
+        nodeStates[node] = observedStatus;
+      }
+    }
+    return { ...fromSnapshot, nodeStates, error: null };
   }
   if (action.name === "run_completed") {
     if (action.data.status === "review") {

@@ -47,6 +47,7 @@ export class VoiceCall {
   private canSendCandidates = false;
   private pendingCandidates: RTCIceCandidateInit[] = [];
   private state: VoiceState = "idle";
+  private muted = false;
 
   constructor({ ticketId, onStateChange }: VoiceCallOptions) {
     this.ticketId = ticketId;
@@ -179,10 +180,21 @@ export class VoiceCall {
     }
   }
 
+  /** Mute/unmute the local microphone without tearing down the call. */
+  setMuted(muted: boolean): void {
+    this.muted = muted;
+    if (this.stream) {
+      for (const track of this.stream.getAudioTracks()) {
+        track.enabled = !muted;
+      }
+    }
+  }
+
   private cleanup(): void {
     this.canSendCandidates = false;
     this.pcId = null;
     this.pendingCandidates = [];
+    this.muted = false;
     if (this.pc) {
       this.pc.onconnectionstatechange = null;
       this.pc.onicecandidate = null;

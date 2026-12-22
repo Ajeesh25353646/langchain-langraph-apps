@@ -139,4 +139,27 @@ describe("runReducer", () => {
     expect(approved.nodeStates.respond).toBe("complete");
     expect(approved.activeLabel).toBe("Response ready");
   });
+
+  it("keeps live-observed stages when the final snapshot arrives", () => {
+    let state = runReducer(createInitialRunState(), {
+      name: "run_started",
+      data: { ticketId: "ticket-1", runId: "run-1" },
+    });
+    for (const node of ["guardrail", "pii_detection", "summarize", "triage", "inquiry"] as const) {
+      state = runReducer(state, {
+        name: "node",
+        data: { node, status: "complete", label: node, nextNode: null },
+      });
+    }
+    state = runReducer(state, {
+      name: "snapshot",
+      data: { snapshot: makeSnapshot({ messages: makeMessages(2) }) },
+    });
+
+    expect(state.status).toBe("complete");
+    expect(state.nodeStates.guardrail).toBe("complete");
+    expect(state.nodeStates.triage).toBe("complete");
+    expect(state.nodeStates.inquiry).toBe("complete");
+    expect(state.nodeStates.respond).toBe("complete");
+  });
 });
