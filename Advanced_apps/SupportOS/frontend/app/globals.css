@@ -20,6 +20,17 @@
 }
 
 * { box-sizing: border-box; }
+
+/* Keep all content scrollable (wheel, keyboard, touch) without visible scrollbar chrome. */
+* {
+  scrollbar-width: none;          /* Firefox */
+  -ms-overflow-style: none;       /* legacy Edge */
+}
+*::-webkit-scrollbar {
+  display: none;                  /* Chrome / Safari */
+  width: 0;
+  height: 0;
+}
 html { background: var(--paper); }
 body {
   margin: 0;
