@@ -118,19 +118,39 @@ class SupportOSBrainProcessor(FrameProcessor):
         self._generation = 0
         self._pending_task: Any = None
 
+    async def _cancel_pending_turn(self, reason: str) -> None:
+        task = self._pending_task
+        self._pending_task = None
+        if task is not None and not task.done():
+            logger.debug(
+                "Cancelling in-flight brain turn ticket=%s (%s)",
+                self._ticket_id[:8],
+                reason,
+            )
+            await self.cancel_task(task)
+
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
 
         if isinstance(frame, InterruptionFrame):
-            # User barged in (or pipeline interrupted): invalidate in-flight answer.
+            # User barged in (or pipeline interrupted): invalidate and abort the
+            # in-flight HTTP request so it does not block the next ticket turn
+            # behind the API's per-ticket execution lock.
             self._generation += 1
+            await self._cancel_pending_turn("interruption")
             await self.push_frame(frame, direction)
             return
 
         if isinstance(frame, LLMContextFrame):
             text = extract_last_user_text(frame.context)
             if text:
+                await self._cancel_pending_turn("new turn")
                 generation = self._generation
+                logger.info(
+                    "Voice transcript ticket=%s text=%r",
+                    self._ticket_id[:8],
+                    text,
+                )
                 self._pending_task = self.create_task(
                     self._respond(text, generation),
                     name="supportos-brain-turn",
@@ -143,7 +163,7 @@ class SupportOSBrainProcessor(FrameProcessor):
         try:
             reply = await self._brain.respond(self._ticket_id, text)
         except Exception:  # noqa: BLE001 - voice channel must degrade gracefully
-            logger.exception("SupportOS brain turn failed")
+            logger.exception("SupportOS brain turn failed ticket=%s", self._ticket_id[:8])
             reply = BrainReply(BRAIN_UNAVAILABLE_TEXT, "error")
 
         if generation != self._generation:
@@ -151,6 +171,12 @@ class SupportOSBrainProcessor(FrameProcessor):
             return
         if not reply.text.strip():
             reply = BrainReply(BRAIN_UNAVAILABLE_TEXT, "error")
+        logger.info(
+            "Voice reply ticket=%s status=%s text=%r",
+            self._ticket_id[:8],
+            reply.status,
+            reply.text[:240],
+        )
 
         await self.push_frame(LLMFullResponseStartFrame())
         for chunk in split_for_tts(reply.text):
@@ -162,6 +188,7 @@ class SupportOSBrainProcessor(FrameProcessor):
 
     async def cleanup(self) -> None:
         task = self._pending_task
+        self._pending_task = None
         if task is not None and not task.done():
             await self.cancel_task(task)
         await super().cleanup()
@@ -171,7 +198,15 @@ def build_user_turn_params(settings: VoiceSettings) -> LLMUserAggregatorParams:
     """Turn detection config: Smart-Turn when available, VAD default otherwise."""
 
     from pipecat.audio.vad.silero import SileroVADAnalyzer
+    from pipecat.turns.user_start import VADUserTurnStartStrategy
+    from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
+    # VAD is the only turn starter. Pipecat's default start list also includes
+    # TranscriptionUserTurnStartStrategy (which reacts to late interim/final
+    # transcription frames), and with streaming Deepgram a transcript arrives
+    # just after end-of-turn -> phantom second turn -> 409 ticket_run_in_progress
+    # and the first answer is dropped. VAD reliably starts every real utterance.
+    start_strategies = [VADUserTurnStartStrategy()]
     kwargs: dict[str, Any] = {"vad_analyzer": SileroVADAnalyzer()}
     if settings.use_turn_detector:
         try:
@@ -179,17 +214,20 @@ def build_user_turn_params(settings: VoiceSettings) -> LLMUserAggregatorParams:
                 LocalSmartTurnAnalyzerV3,
             )
             from pipecat.turns.user_stop import TurnAnalyzerUserTurnStopStrategy
-            from pipecat.turns.user_turn_strategies import UserTurnStrategies
 
             kwargs["user_turn_strategies"] = UserTurnStrategies(
+                start=start_strategies,
                 stop=[
                     TurnAnalyzerUserTurnStopStrategy(
                         turn_analyzer=LocalSmartTurnAnalyzerV3()
                     )
-                ]
+                ],
             )
         except Exception as exc:  # noqa: BLE001 - fall back to transcription endpointing
             logger.warning("Smart-Turn unavailable (%s); using default turn detection", exc)
+            kwargs["user_turn_strategies"] = UserTurnStrategies(start=start_strategies)
+    else:
+        kwargs["user_turn_strategies"] = UserTurnStrategies(start=start_strategies)
     return LLMUserAggregatorParams(**kwargs)
 
 

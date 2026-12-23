@@ -8,6 +8,7 @@ from voice.brain import (
     BRAIN_UNAVAILABLE_TEXT,
     REVIEW_LOCKED_TEXT,
     REVIEW_PENDING_TEXT,
+    RUN_BUSY_TEXT,
     TICKET_RESOLVED_TEXT,
     SupportOSBrain,
     SupportOSBrainError,
@@ -180,6 +181,75 @@ def test_respond_network_error_degrades_gracefully() -> None:
         reply = await brain.respond("t1", "hi")
         assert reply.text == BRAIN_UNAVAILABLE_TEXT
         assert reply.status == "error"
+        await brain.aclose()
+
+    asyncio.run(run())
+
+
+def test_respond_retries_when_previous_run_is_active() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls == 1:
+            return httpx.Response(
+                409,
+                json={
+                    "error": {
+                        "code": "ticket_run_in_progress",
+                        "message": "Another run is already in progress for this ticket.",
+                    }
+                },
+            )
+        body = sse(
+            [
+                ("run_started", {"ticketId": "t1", "runId": "r2"}),
+                ("token", {"delta": "Recovered answer."}),
+                ("run_completed", {"status": "complete", "answer": "Recovered answer."}),
+            ]
+        )
+        return httpx.Response(200, content=body)
+
+    async def run() -> None:
+        brain = make_brain(handler)
+        reply = await brain.respond("t1", "hi")
+        assert reply.text == "Recovered answer."
+        assert reply.status == "complete"
+        assert calls == 2
+        await brain.aclose()
+
+    asyncio.run(run())
+
+
+def test_respond_reports_busy_only_after_conflict_timeout() -> None:
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(
+            409,
+            json={
+                "error": {
+                    "code": "ticket_run_in_progress",
+                    "message": "Another run is already in progress for this ticket.",
+                }
+            },
+        )
+
+    async def run() -> None:
+        client = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+        brain = SupportOSBrain(
+            "http://brain.test",
+            client=client,
+            conflict_timeout_seconds=0.05,
+            conflict_retry_seconds=0.01,
+        )
+        reply = await brain.respond("t1", "hi")
+        assert reply.text == RUN_BUSY_TEXT
+        assert reply.status == "error"
+        assert calls >= 1
         await brain.aclose()
 
     asyncio.run(run())

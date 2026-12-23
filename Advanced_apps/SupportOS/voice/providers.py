@@ -136,6 +136,7 @@ def build_stt(settings: VoiceSettings) -> tuple[str, Any]:
                 smart_format=True,
                 punctuate=True,
             ),
+            ttfs_p99_latency=settings.deepgram_ttfs_p99_latency,
         )
         return name, service
     if name == "groq":

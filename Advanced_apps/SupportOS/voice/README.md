@@ -15,8 +15,9 @@ browser mic --WebRTC--> STT -> Smart-Turn user aggregator
 
 - **STT chain:** Deepgram Nova-3 (streaming) -> Groq Whisper large-v3-turbo -> local faster-whisper
 - **TTS chain:** ElevenLabs Flash v2.5 (premade voice `Sarah`) -> Cartesia Sonic -> local Kokoro (ONNX)
-- **Turn detection:** Pipecat Smart-Turn (`LocalSmartTurnAnalyzerV3`) + Silero VAD — not raw VAD hangover
-- **Barge-in:** user speech interrupts TTS; the brain processor drops any in-flight answer whose generation is stale
+- **Turn detection:** Silero VAD starts a turn; Pipecat Smart-Turn ends it after Deepgram's finalized transcript. Late transcription frames do not start a new turn.
+- **Barge-in:** user speech interrupts TTS and cancels the in-flight brain request; a `409 ticket_run_in_progress` is queued/retried (not spoken as an error) until the previous ticket run releases its lock.
+- **Logs:** each turn logs `Voice transcript`, `SupportOS brain turn`, `Voice turn queued behind active run`, and `Voice reply` / `Voice reply ticket=…` with the spoken text excerpt.
 - Provider selection is pure config (`.env`); keys never appear in responses or logs
 
 The first provider in the chain whose key (and, for Cartesia, voice id; for
@@ -47,6 +48,7 @@ set to the open ticket, so spoken turns land in that same ticket.
 |---|---|
 | `SUPPORTOS_BRAIN_URL` | SupportOS API base URL (default `http://localhost:8000`) |
 | `DEEPGRAM_API_KEY` | STT primary (Nova-3 streaming) |
+| `SUPPORTOS_DEEPGRAM_TTFS_P99` | Seconds Smart-Turn waits for Deepgram's finalized transcript (default `2.0`; avoids late-transcript duplicate turns) |
 | `GROQ_API_KEY` | STT fallback (Whisper large-v3-turbo batch) |
 | `ELEVENLABS_API_KEY` | TTS primary (Flash v2.5, premade voice) |
 | `ELEVENLABS_VOICE_ID` | Override voice (default `EXAVITQu4vr4xnSDxMaL` = Sarah) |

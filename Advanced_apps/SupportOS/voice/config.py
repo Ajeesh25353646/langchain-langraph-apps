@@ -40,6 +40,11 @@ class VoiceSettings:
 
     deepgram_api_key: str = ""
     deepgram_model: str = "nova-3"
+    # Deepgram streaming finalizes on VAD-stop and replies with a finalized
+    # transcript; give Smart-Turn enough budget to wait for that instead of
+    # cutting the turn off at the default 0.35s and letting a late transcript
+    # start a phantom second turn.
+    deepgram_ttfs_p99_latency: float = 2.0
 
     groq_api_key: str = ""
     groq_model: str = "whisper-large-v3-turbo"
@@ -76,6 +81,9 @@ class VoiceSettings:
             tts_provider=_env("SUPPORTOS_TTS_PROVIDER").lower(),
             deepgram_api_key=_env("DEEPGRAM_API_KEY"),
             deepgram_model=_env("DEEPGRAM_MODEL", "nova-3"),
+            deepgram_ttfs_p99_latency=float(
+                _env("SUPPORTOS_DEEPGRAM_TTFS_P99", "2.0") or 2.0
+            ),
             groq_api_key=_env("GROQ_API_KEY"),
             groq_model=_env("GROQ_MODEL", "whisper-large-v3-turbo"),
             whisper_model=_env("WHISPER_MODEL", "large-v3-turbo"),

@@ -8,6 +8,7 @@ conversation timeline across text and voice.
 
 from __future__ import annotations
 
+import asyncio
 import json
 import logging
 import re
@@ -36,6 +37,9 @@ BRAIN_UNAVAILABLE_TEXT = (
 )
 RUN_FAILED_TEXT = (
     "Sorry, something went wrong while handling that. Could you say it again?"
+)
+RUN_BUSY_TEXT = (
+    "I'm still finishing the previous request. Please give me a moment and try again."
 )
 
 
@@ -89,10 +93,14 @@ class SupportOSBrain:
         *,
         client: httpx.AsyncClient | None = None,
         timeout: float = 180.0,
+        conflict_timeout_seconds: float = 30.0,
+        conflict_retry_seconds: float = 0.35,
     ) -> None:
         self.base_url = base_url.rstrip("/")
         self._owns_client = client is None
         self._client = client or httpx.AsyncClient(timeout=timeout)
+        self._conflict_timeout_seconds = max(0.0, conflict_timeout_seconds)
+        self._conflict_retry_seconds = max(0.01, conflict_retry_seconds)
 
     async def aclose(self) -> None:
         if self._owns_client:
@@ -129,74 +137,125 @@ class SupportOSBrain:
         """Send one user utterance and wait for the finished answer."""
 
         url = f"{self.base_url}/api/tickets/{ticket_id}/messages"
-        tokens: list[str] = []
-        answer = ""
-        status = ""
-        snapshot: Any = None
-        failed_message = ""
+        logger.info("SupportOS brain turn ticket=%s text=%r", ticket_id[:8], message)
+        loop = asyncio.get_running_loop()
+        deadline = loop.time() + self._conflict_timeout_seconds
+        retry_delay = self._conflict_retry_seconds
 
-        try:
-            async with self._client.stream(
-                "POST", url, json={"message": message}
-            ) as response:
-                if response.status_code == 409:
-                    raw = await response.aread()
-                    try:
-                        code = _last_error_code(json.loads(raw or b"{}"))
-                    except ValueError:
-                        code = ""
-                    if code == "review_pending":
-                        return BrainReply(REVIEW_LOCKED_TEXT, "review")
-                    if code == "ticket_resolved":
-                        return BrainReply(TICKET_RESOLVED_TEXT, "error")
-                    return BrainReply(RUN_FAILED_TEXT, "error")
-                if response.status_code >= 400:
-                    return BrainReply(RUN_FAILED_TEXT, "error")
+        while True:
+            tokens: list[str] = []
+            answer = ""
+            status = ""
+            snapshot: Any = None
+            failed_message = ""
 
-                event_name = ""
-                data_lines: list[str] = []
-
-                async for line in response.aiter_lines():
-                    if line == "":
-                        if event_name or data_lines:
-                            reply = self._consume_event(
-                                event_name,
-                                "\n".join(data_lines),
-                                tokens,
+            try:
+                async with self._client.stream(
+                    "POST", url, json={"message": message}
+                ) as response:
+                    if response.status_code == 409:
+                        raw = await response.aread()
+                        try:
+                            code = _last_error_code(json.loads(raw or b"{}"))
+                        except ValueError:
+                            code = ""
+                        if code == "review_pending":
+                            return BrainReply(REVIEW_LOCKED_TEXT, "review")
+                        if code == "ticket_resolved":
+                            return BrainReply(TICKET_RESOLVED_TEXT, "error")
+                        if code == "ticket_run_in_progress":
+                            if loop.time() < deadline:
+                                logger.info(
+                                    "Voice turn queued behind active run ticket=%s retry_in=%.2fs",
+                                    ticket_id[:8],
+                                    retry_delay,
+                                )
+                                await asyncio.sleep(
+                                    min(retry_delay, max(0.0, deadline - loop.time()))
+                                )
+                                retry_delay = min(retry_delay * 1.5, 1.0)
+                                continue
+                            logger.warning(
+                                "SupportOS brain still busy after %.1fs ticket=%s",
+                                self._conflict_timeout_seconds,
+                                ticket_id[:8],
                             )
-                            if reply is not None:
-                                return reply
-                            if event_name == "run_completed":
-                                payload = self._safe_json("\n".join(data_lines))
-                                if isinstance(payload, dict):
-                                    answer = payload.get("answer") or ""
-                                    status = payload.get("status") or "complete"
-                            elif event_name == "snapshot":
-                                payload = self._safe_json("\n".join(data_lines))
-                                if isinstance(payload, dict):
-                                    snapshot = payload.get("snapshot")
-                            elif event_name == "run_failed":
-                                payload = self._safe_json("\n".join(data_lines))
-                                if isinstance(payload, dict):
-                                    failed_message = payload.get("message") or ""
-                        event_name = ""
-                        data_lines = []
-                    elif line.startswith("event:"):
-                        event_name = line[len("event:"):].strip()
-                    elif line.startswith("data:"):
-                        data_lines.append(line[len("data:"):].strip())
-        except httpx.HTTPError as exc:
-            logger.warning("SupportOS brain request failed: %s", exc)
-            return BrainReply(BRAIN_UNAVAILABLE_TEXT, "error")
+                            return BrainReply(RUN_BUSY_TEXT, "error")
+                        logger.warning(
+                            "SupportOS brain conflict ticket=%s code=%s",
+                            ticket_id[:8],
+                            code or "unknown",
+                        )
+                        return BrainReply(RUN_FAILED_TEXT, "error")
+                    if response.status_code >= 400:
+                        logger.warning(
+                            "SupportOS brain HTTP %s ticket=%s",
+                            response.status_code,
+                            ticket_id[:8],
+                        )
+                        return BrainReply(RUN_FAILED_TEXT, "error")
 
-        if failed_message or status == "failed":
-            return BrainReply(RUN_FAILED_TEXT, "error")
-        text = answer or "".join(tokens)
-        if status == "review":
-            text = text or _last_assistant_message(snapshot) or REVIEW_PENDING_TEXT
-        if not text.strip():
-            return BrainReply(RUN_FAILED_TEXT, "error")
-        return BrainReply(spoken_text(text), status or "complete")
+                    event_name = ""
+                    data_lines: list[str] = []
+
+                    async for line in response.aiter_lines():
+                        if line == "":
+                            if event_name or data_lines:
+                                reply = self._consume_event(
+                                    event_name,
+                                    "\n".join(data_lines),
+                                    tokens,
+                                )
+                                if reply is not None:
+                                    return reply
+                                if event_name == "run_completed":
+                                    payload = self._safe_json("\n".join(data_lines))
+                                    if isinstance(payload, dict):
+                                        answer = payload.get("answer") or ""
+                                        status = payload.get("status") or "complete"
+                                elif event_name == "snapshot":
+                                    payload = self._safe_json("\n".join(data_lines))
+                                    if isinstance(payload, dict):
+                                        snapshot = payload.get("snapshot")
+                                elif event_name == "run_failed":
+                                    payload = self._safe_json("\n".join(data_lines))
+                                    if isinstance(payload, dict):
+                                        failed_message = payload.get("message") or ""
+                            event_name = ""
+                            data_lines = []
+                        elif line.startswith("event:"):
+                            event_name = line[len("event:"):].strip()
+                        elif line.startswith("data:"):
+                            data_lines.append(line[len("data:"):].strip())
+            except httpx.HTTPError as exc:
+                logger.warning(
+                    "SupportOS brain request failed ticket=%s: %r",
+                    ticket_id[:8],
+                    exc,
+                )
+                return BrainReply(BRAIN_UNAVAILABLE_TEXT, "error")
+
+            if failed_message or status == "failed":
+                logger.info(
+                    "SupportOS brain failed ticket=%s detail=%r",
+                    ticket_id[:8],
+                    failed_message[:160],
+                )
+                return BrainReply(RUN_FAILED_TEXT, "error")
+            text = answer or "".join(tokens)
+            if status == "review":
+                text = text or _last_assistant_message(snapshot) or REVIEW_PENDING_TEXT
+            if not text.strip():
+                logger.warning("SupportOS brain returned no answer ticket=%s", ticket_id[:8])
+                return BrainReply(RUN_FAILED_TEXT, "error")
+            spoken = spoken_text(text)
+            logger.info(
+                "SupportOS brain reply ticket=%s status=%s text=%r",
+                ticket_id[:8],
+                status or "complete",
+                spoken[:240],
+            )
+            return BrainReply(spoken, status or "complete")
 
     @staticmethod
     def _safe_json(raw: str) -> Any:

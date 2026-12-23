@@ -11,6 +11,7 @@ from voice.brain import BrainReply  # noqa: E402
 from voice.config import VoiceSettings  # noqa: E402
 from voice.pipeline import (  # noqa: E402
     MAX_TTS_CHUNK_CHARS,
+    build_user_turn_params,
     build_voice_pipeline,
     extract_last_user_text,
     split_for_tts,
@@ -149,6 +150,69 @@ def test_brain_processor_drops_stale_answer_after_interruption() -> None:
     assert any(isinstance(f, InterruptionFrame) for f in frames)
     assert not any(isinstance(f, LLMTextFrame) for f in frames)
     assert not any(isinstance(f, LLMFullResponseStartFrame) for f in frames)
+
+
+def test_user_turn_params_only_start_turns_from_vad() -> None:
+    from pipecat.turns.user_start import (
+        TranscriptionUserTurnStartStrategy,
+        VADUserTurnStartStrategy,
+    )
+
+    from voice.config import VoiceSettings
+
+    params = build_user_turn_params(VoiceSettings(use_turn_detector=True))
+    starts = params.user_turn_strategies.start
+
+    assert any(isinstance(strategy, VADUserTurnStartStrategy) for strategy in starts)
+    assert not any(
+        isinstance(strategy, TranscriptionUserTurnStartStrategy) for strategy in starts
+    )
+
+
+def test_brain_processor_cancels_previous_turn_before_accepting_a_new_one() -> None:
+    from pipecat.frames.frames import LLMContextFrame, LLMTextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+    from pipecat.tests.utils import SleepFrame
+
+    from voice.pipeline import SupportOSBrainProcessor
+
+    class _CancelTrackingBrain:
+        def __init__(self):
+            self.cancelled = False
+            self.observed_cancelled_at_second = None
+
+        async def respond(self, ticket_id, message):
+            if message == "first":
+                try:
+                    await asyncio.sleep(1.0)
+                except asyncio.CancelledError:
+                    self.cancelled = True
+                    raise
+            else:
+                self.observed_cancelled_at_second = self.cancelled
+                return BrainReply("Second answer.", "complete")
+            return BrainReply("First answer.", "complete")
+
+        async def aclose(self):
+            return None
+
+    brain = _CancelTrackingBrain()
+    proc = SupportOSBrainProcessor(brain, "ticket-1")
+    first = LLMContext([{"role": "user", "content": "first"}])
+    second = LLMContext([{"role": "user", "content": "second"}])
+    frames = _down_frames_from_run(
+        proc,
+        [
+            LLMContextFrame(context=first),
+            SleepFrame(sleep=0.05),
+            LLMContextFrame(context=second),
+            SleepFrame(sleep=0.25),
+        ],
+    )
+
+    assert brain.observed_cancelled_at_second is True
+    text = " ".join(f.text for f in frames if isinstance(f, LLMTextFrame))
+    assert text == "Second answer."
 
 
 def test_build_voice_pipeline_wires_components_without_network(monkeypatch) -> None:
