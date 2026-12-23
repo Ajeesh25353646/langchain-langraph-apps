@@ -77,11 +77,15 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
 
 interface SupervisorRequestOptions {
   supervisor?: boolean;
+  token?: string;
 }
 
 function supervisorHeaders(
   options?: SupervisorRequestOptions,
 ): Record<string, string> {
+  if (options?.token) {
+    return { Authorization: `Bearer ${options.token}` };
+  }
   if (!options?.supervisor) {
     return {};
   }
@@ -187,5 +191,15 @@ export function getRawState(ticketId: string): Promise<Record<string, unknown>> 
   return get<Record<string, unknown>>(
     `/api/tickets/${encodeURIComponent(ticketId)}/raw-state`,
     { supervisor: true },
+  );
+}
+
+export function verifySupervisorToken(
+  ticketId: string,
+  token: string,
+): Promise<Record<string, unknown>> {
+  return get<Record<string, unknown>>(
+    `/api/tickets/${encodeURIComponent(ticketId)}/raw-state`,
+    { token },
   );
 }

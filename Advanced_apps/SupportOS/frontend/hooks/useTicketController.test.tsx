@@ -387,6 +387,7 @@ describe("useTicketController", () => {
       await expect(result.current.saveNotes("Check receipt")).rejects.toThrow("Failed to fetch");
     });
     expect(result.current.canRetry).toBe(true);
+    expect(result.current.error).toBeNull();
 
     await act(() => result.current.retry());
 

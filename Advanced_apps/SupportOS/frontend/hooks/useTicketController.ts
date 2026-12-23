@@ -33,6 +33,7 @@ interface ReloadOptions {
 
 interface PerformOptions {
   committed?: (snapshot: TicketSnapshot) => boolean;
+  localError?: boolean;
 }
 
 type FailedAction =
@@ -368,7 +369,9 @@ export function useTicketController({
           setFailedAction(null);
           return;
         }
-        setError(errorMessage(reason));
+        if (!options?.localError) {
+          setError(errorMessage(reason));
+        }
         setFailedAction({ kind: "perform", action, committed: options?.committed });
         throw reason;
       } finally {
@@ -403,6 +406,7 @@ export function useTicketController({
     (notes: string) =>
       perform((id) => saveNotes(id, notes), {
         committed: (snapshot) => snapshot.orchestration.supervisorNotes === notes,
+        localError: true,
       }),
     [perform],
   );
@@ -410,6 +414,7 @@ export function useTicketController({
     (approved: boolean, comment: string) =>
       perform((id) => reviewTicket(id, approved, comment), {
         committed: (snapshot) => !snapshot.orchestration.awaitingReview,
+        localError: true,
       }),
     [perform],
   );

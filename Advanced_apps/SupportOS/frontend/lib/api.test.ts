@@ -14,6 +14,7 @@ import {
   sendMessage,
   storeSupervisorToken,
   submitFeedback,
+  verifySupervisorToken,
 } from "./api";
 import type { TicketSnapshot } from "./ticket";
 
@@ -204,6 +205,25 @@ describe("API client", () => {
       expect(call[0]).not.toContain("stored-token");
     }
     expect(window.localStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
+  });
+
+  it("verifies a candidate supervisor token without replacing the stored one", async () => {
+    storeSupervisorToken("stored-token");
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ intent: "refund" }));
+    vi.stubGlobal("fetch", fetchMock);
+
+    await expect(
+      verifySupervisorToken(ticketId, "candidate-token"),
+    ).resolves.toEqual({ intent: "refund" });
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      `http://localhost:8000/api/tickets/${ticketId}/raw-state`,
+      expect.objectContaining({
+        method: "GET",
+        headers: { Authorization: "Bearer candidate-token" },
+      }),
+    );
+    expect(getStoredSupervisorToken()).toBe("stored-token");
   });
 
   it("requires a readable stream for message runs", async () => {

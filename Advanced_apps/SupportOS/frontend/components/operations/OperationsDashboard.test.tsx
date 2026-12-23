@@ -2,7 +2,12 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { SUPERVISOR_TOKEN_STORAGE_KEY, getRawState } from "@/lib/api";
+import {
+  ApiClientError,
+  SUPERVISOR_TOKEN_STORAGE_KEY,
+  getRawState,
+  verifySupervisorToken,
+} from "@/lib/api";
 import { createInitialRunState } from "@/hooks/runReducer";
 import { useTicketController } from "@/hooks/useTicketController";
 import { makeMessages, makeSnapshot } from "@/tests/fixtures";
@@ -20,7 +25,7 @@ vi.mock("@/hooks/useTicketController", () => ({
 
 vi.mock("@/lib/api", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/lib/api")>();
-  return { ...actual, getRawState: vi.fn() };
+  return { ...actual, getRawState: vi.fn(), verifySupervisorToken: vi.fn() };
 });
 
 function deferred<T>() {
@@ -63,6 +68,7 @@ beforeEach(() => {
   window.sessionStorage.clear();
   window.localStorage.clear();
   vi.mocked(getRawState).mockResolvedValue({ intent: "refund" });
+  vi.mocked(verifySupervisorToken).mockResolvedValue({ intent: "refund" });
 });
 
 describe("OperationsDashboard", () => {
@@ -228,12 +234,13 @@ describe("OperationsDashboard", () => {
     );
   });
 
-  it("stores an Operations supervisor token in sessionStorage and refetches raw state", async () => {
+  it("shows the demo token and validates a token before storing it and refetching raw state", async () => {
     const user = userEvent.setup();
     vi.mocked(useTicketController).mockReturnValue(controller());
     render(<OperationsDashboard />);
 
-    expect(screen.getByText("No supervisor token saved.")).toBeInTheDocument();
+    expect(screen.getByText("supportos-demo")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Use demo token" })).toBeEnabled();
     expect(getRawState).not.toHaveBeenCalled();
 
     await user.click(screen.getByText("Raw state"));
@@ -245,14 +252,20 @@ describe("OperationsDashboard", () => {
     await user.type(tokenInput, "supervisor-secret");
     await user.click(screen.getByRole("button", { name: "Use token" }));
 
-    expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBe(
+    await waitFor(() =>
+      expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBe(
+        "supervisor-secret",
+      ),
+    );
+    expect(verifySupervisorToken).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
       "supervisor-secret",
     );
     expect(window.localStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
     expect(window.location.href).not.toContain("supervisor-secret");
     expect(window.location.search).not.toContain("supervisor-secret");
-    expect(screen.getByText("Supervisor token saved.")).toBeInTheDocument();
-    expect(tokenInput).toHaveValue("");
+    expect(screen.getByText("Supervisor access connected")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Supervisor token")).not.toBeInTheDocument();
     expect(document.body.textContent).not.toContain("supervisor-secret");
 
     // The token-version bump remounts the disclosure, so opening it again
@@ -261,6 +274,80 @@ describe("OperationsDashboard", () => {
     await user.click(screen.getByText("Raw state"));
     await waitFor(() => expect(getRawState).toHaveBeenCalledTimes(2));
     expect(screen.getByText(/"intent": "refund"/)).toBeInTheDocument();
+  });
+
+  it("rejects an invalid supervisor token without saving or claiming connection", async () => {
+    const user = userEvent.setup();
+    vi.mocked(verifySupervisorToken).mockRejectedValue(
+      new ApiClientError(401, "unauthorized", "Supervisor authorization is required."),
+    );
+    vi.mocked(useTicketController).mockReturnValue(controller());
+    render(<OperationsDashboard />);
+
+    await user.type(screen.getByLabelText("Supervisor token"), "wrong-token");
+    await user.click(screen.getByRole("button", { name: "Use token" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "That token wasn’t accepted. Use the demo token shown above.",
+    );
+    expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBeNull();
+    expect(screen.queryByText("Supervisor access connected")).not.toBeInTheDocument();
+    expect(screen.getByText("supportos-demo")).toBeVisible();
+    expect(document.body.textContent).not.toContain("wrong-token");
+  });
+
+  it("connects with the visible demo token and can reopen the token form", async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText },
+    });
+    vi.mocked(useTicketController).mockReturnValue(controller());
+    render(<OperationsDashboard />);
+
+    await user.click(screen.getByRole("button", { name: "Copy" }));
+    expect(writeText).toHaveBeenCalledWith("supportos-demo");
+    expect(await screen.findByRole("button", { name: "Copied" })).toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Use demo token" }));
+    await waitFor(() =>
+      expect(window.sessionStorage.getItem(SUPERVISOR_TOKEN_STORAGE_KEY)).toBe(
+        "supportos-demo",
+      ),
+    );
+    expect(verifySupervisorToken).toHaveBeenCalledWith(
+      "11111111-1111-4111-8111-111111111111",
+      "supportos-demo",
+    );
+    expect(screen.getByText("Supervisor access connected")).toBeInTheDocument();
+
+    await user.click(screen.getByRole("button", { name: "Change" }));
+    expect(screen.getByLabelText("Supervisor token")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(screen.getByText("Supervisor access connected")).toBeInTheDocument();
+  });
+
+  it("shows a failed notes save once inside the notes panel with a hidden duplicate label", async () => {
+    const user = userEvent.setup();
+    vi.mocked(useTicketController).mockReturnValue(
+      controller({
+        saveNotes: vi
+          .fn()
+          .mockRejectedValue(new Error("Supervisor authorization is required.")),
+      }),
+    );
+    render(<OperationsDashboard />);
+
+    expect(document.querySelector('label[for="supervisor-notes"]')).toHaveClass("sr-only");
+    await user.type(screen.getByRole("textbox", { name: "Supervisor notes" }), "Check receipt");
+    await user.click(screen.getByRole("button", { name: "Save notes" }));
+
+    const alerts = await screen.findAllByRole("alert");
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent(
+      "Supervisor authorization is required. Use the demo token in the Supervisor access card.",
+    );
   });
 
   it("discards raw state returned for the previous ticket", async () => {

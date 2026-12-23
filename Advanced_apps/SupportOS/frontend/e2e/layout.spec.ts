@@ -7,11 +7,11 @@ async function expectFixedShell(page: Page, viewportHeight: number) {
   await page.goto("/");
   await expect(page.locator("#support-message")).toBeVisible();
   await page.waitForFunction(() => new URLSearchParams(window.location.search).has("ticket"));
-  const operations = page.getByRole("link", { name: /Operations/ });
-  await expect(operations).toBeVisible();
+  const monitoring = page.getByRole("link", { name: /Monitoring/ });
+  await expect(monitoring).toBeVisible();
   await expect(page.locator(".composer-box")).toBeVisible();
 
-  const opsBox = await operations.boundingBox();
+  const opsBox = await monitoring.boundingBox();
   expect(opsBox).not.toBeNull();
   expect(opsBox!.y).toBeGreaterThanOrEqual(0);
   expect(opsBox!.y + opsBox!.height).toBeLessThanOrEqual(viewportHeight + 1);
@@ -29,7 +29,7 @@ async function expectFixedShell(page: Page, viewportHeight: number) {
 test.describe("customer shell fits the viewport", () => {
   test.use({ viewport: { width: 1280, height: 720 } });
 
-  test("laptop viewport keeps Operations and composer visible without page scroll", async ({ page }) => {
+  test("laptop viewport keeps Monitoring and composer visible without page scroll", async ({ page }) => {
     await expectFixedShell(page, 720);
   });
 });
@@ -37,7 +37,7 @@ test.describe("customer shell fits the viewport", () => {
 test.describe("customer shell fits mobile viewport", () => {
   test.use({ viewport: { width: 390, height: 844 } });
 
-  test("mobile viewport keeps Operations and composer visible without page scroll", async ({ page }) => {
+  test("mobile viewport keeps Monitoring and composer visible without page scroll", async ({ page }) => {
     await expectFixedShell(page, 844);
   });
 });

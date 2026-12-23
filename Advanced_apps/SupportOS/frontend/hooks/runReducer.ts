@@ -41,6 +41,16 @@ export function createInitialRunState(): RunState {
 }
 
 const SUPPORT_NODES = Object.keys(createInitialRunState().nodeStates) as SupportNode[];
+const STAGES_BEFORE_RESPONSE: SupportNode[] = [
+  "guardrail",
+  "pii_detection",
+  "summarize",
+  "triage",
+  "technical",
+  "inquiry",
+  "escalation",
+  "off_topic",
+];
 
 function stateFromSnapshot(snapshot: TicketSnapshot): RunState {
   const initial = createInitialRunState();
@@ -53,6 +63,9 @@ function stateFromSnapshot(snapshot: TicketSnapshot): RunState {
     SUPPORT_NODES.map((node) => [node, hasHistory ? "unknown" : "idle"]),
   ) as Record<SupportNode, NodeStatus>;
   if (snapshot.orchestration.awaitingReview) {
+    for (const node of STAGES_BEFORE_RESPONSE) {
+      nodeStates[node] = "complete";
+    }
     nodeStates.human_review = "review";
     return {
       ...initial,
@@ -78,7 +91,9 @@ function stateFromSnapshot(snapshot: TicketSnapshot): RunState {
   }
 
   if (snapshot.messages.some((message) => message.role === "assistant") || snapshot.ticket.isResolved) {
-    nodeStates.respond = "complete";
+    for (const node of [...STAGES_BEFORE_RESPONSE, "respond"] as SupportNode[]) {
+      nodeStates[node] = "complete";
+    }
     return {
       ...initial,
       status: "complete",

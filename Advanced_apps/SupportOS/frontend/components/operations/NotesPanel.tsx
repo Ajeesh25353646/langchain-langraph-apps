@@ -7,13 +7,19 @@ interface NotesPanelProps {
   initialNotes: string | null;
   onSave: (notes: string) => Promise<void>;
   disabled?: boolean;
+  accessVersion?: number;
 }
 
-export function NotesPanel({ initialNotes, onSave, disabled = false }: NotesPanelProps) {
+export function NotesPanel({
+  initialNotes,
+  onSave,
+  disabled = false,
+  accessVersion = 0,
+}: NotesPanelProps) {
   const [notes, setNotes] = useState(initialNotes ?? "");
   const [busy, setBusy] = useState(false);
   const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; version: number } | null>(null);
 
   async function submit(event: FormEvent) {
     event.preventDefault();
@@ -24,7 +30,13 @@ export function NotesPanel({ initialNotes, onSave, disabled = false }: NotesPane
       await onSave(notes.trim());
       setSaved(true);
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Notes could not be saved.");
+      const message = reason instanceof Error ? reason.message : "Notes could not be saved.";
+      setError({
+        message: message.toLowerCase().includes("authorization")
+          ? `${message} Use the demo token in the Supervisor access card.`
+          : message,
+        version: accessVersion,
+      });
     } finally {
       setBusy(false);
     }
@@ -34,7 +46,7 @@ export function NotesPanel({ initialNotes, onSave, disabled = false }: NotesPane
     <details className="notes-panel" open>
       <summary>Supervisor notes <ChevronDown aria-hidden="true" /></summary>
       <form className="notes-content" onSubmit={submit}>
-        <label htmlFor="supervisor-notes">Supervisor notes</label>
+        <label className="sr-only" htmlFor="supervisor-notes">Supervisor notes</label>
         <textarea
           id="supervisor-notes"
           value={notes}
@@ -49,7 +61,9 @@ export function NotesPanel({ initialNotes, onSave, disabled = false }: NotesPane
           Save notes
         </button>
         {saved && <p className="save-confirmation" role="status">Notes saved.</p>}
-        {error && <p className="inline-error" role="alert">{error}</p>}
+        {error && error.version === accessVersion && (
+          <p className="inline-error" role="alert">{error.message}</p>
+        )}
       </form>
     </details>
   );

@@ -7,14 +7,14 @@ import { AppHeader } from "./AppHeader";
 const ticketId = "11111111-1111-4111-8111-111111111111";
 
 describe("AppHeader", () => {
-  it("preserves the ticket in Operations navigation", () => {
+  it("preserves the ticket in Monitoring navigation", () => {
     render(
       <AppHeader view="customer" ticketId={ticketId} onNewConversation={vi.fn()} />,
     );
 
-    expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Monitoring" })).toHaveAttribute(
       "href",
-      `/operations?ticket=${ticketId}`,
+      `/monitoring?ticket=${ticketId}`,
     );
     expect(screen.getByRole("link", { name: "Customer studio" })).toHaveAttribute(
       "aria-current",
@@ -33,9 +33,9 @@ describe("AppHeader", () => {
     await user.click(button);
 
     expect(onNewConversation).toHaveBeenCalledOnce();
-    expect(screen.getByRole("link", { name: "Operations" })).toHaveAttribute(
+    expect(screen.getByRole("link", { name: "Monitoring" })).toHaveAttribute(
       "href",
-      "/operations",
+      "/monitoring",
     );
   });
 });

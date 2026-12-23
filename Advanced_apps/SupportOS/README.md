@@ -32,7 +32,7 @@ SupportOS/
 ├── logger.py                      # SQLite + JSONL dual persistence for ticket logging
 ├── kb.json                        # Knowledge base (142 QA pairs; template placeholders cleaned)
 ├── support_api/                   # FastAPI adapter, ticket registry, SSE bridge, and safety/lifecycle helpers
-├── frontend/                      # Next.js Customer Studio + Operations dashboard (Playwright/Vitest tests)
+├── frontend/                      # Next.js Customer Studio + Monitoring dashboard (Playwright/Vitest tests)
 ├── requirements.txt               # Python dependencies
 ├── Dockerfile                     # Container build
 ├── .dockerignore
@@ -285,7 +285,7 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 | **Privacy/Security** | Microsoft Presidio / SpaCy | NER-based PII masking & URL blocking |
 | **Vector DB** | Pinecone Serverless | Production-grade retrieval |
 | **Reranking** | FlashRank | Cross-encoder precision |
-| **Frontend** | Next.js 16 + Streamlit | SupportOS Customer Studio/Operations + legacy dual-view UI |
+| **Frontend** | Next.js 16 + Streamlit | SupportOS Customer Studio/Monitoring + legacy dual-view UI |
 | **Transport** | FastAPI + server-sent events | Thin API adapter with bounded async streaming and lifecycle guards |
 | **Agent Model** | Gemini 3.5 Flash-Lite | Google OpenAI-compatible chat completions API |
 | **Embeddings** | BAAI/bge-base-en-v1.5 (768-dim) | CPU-based semantic mapping for Pinecone retrieval |
@@ -295,7 +295,7 @@ SQLite provides the immediate relational structure needed for the **Executive Da
 
 ## 🖥️ SupportOS Next.js Interface
 
-The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Operations dashboard. `api_server.py` imports the existing graph once. The legacy Streamlit entry point is preserved; `main.py` retains the graph architecture and now uses **Gemini 3.5 Flash-Lite through Google's OpenAI-compatible endpoint** for model calls.
+The new SupportOS interface pairs the existing LangGraph engine with a Next.js Customer Studio and Monitoring dashboard. `api_server.py` imports the existing graph once. The legacy Streamlit entry point is preserved; `main.py` retains the graph architecture and now uses **Gemini 3.5 Flash-Lite through Google's OpenAI-compatible endpoint** for model calls.
 
 ### Reliability and lifecycle hardening
 
@@ -326,13 +326,13 @@ npm --prefix frontend install
 npm --prefix frontend run dev
 ```
 
-Open `http://localhost:3000` for Customer Studio and `http://localhost:3000/operations` for Operations. The ticket ID stays in the URL when switching views or refreshing.
+Open `http://localhost:3000` for Customer Studio and `http://localhost:3000/monitoring` for Monitoring (legacy `/operations` links redirect automatically). The ticket ID stays in the URL when switching views or refreshing.
 
 Environment configuration:
 
 - `NEXT_PUBLIC_API_URL` - browser API base URL, default `http://localhost:8000`.
 - `SUPPORTAI_CORS_ORIGINS` - comma-separated exact frontend origins, default `http://localhost:3000,http://127.0.0.1:3000`.
-- `SUPPORTAI_SUPERVISOR_TOKEN` - backend token for privileged Operations actions (Raw state, supervisor notes, approve/reject review). **Demo token: `supportos-demo`** — set it in `.env` on the API, then paste the same value into the Supervisor token box on `/operations?ticket=…`. Customer Studio needs no token.
+- `SUPPORTAI_SUPERVISOR_TOKEN` - backend token for privileged Monitoring actions (Raw state, supervisor notes, approve/reject review). **Demo token: `supportos-demo`** — set it in `.env` on the API. For the prototype, the Monitoring page shows this demo token directly inside the Supervisor access card with **Copy** / **Use demo token** shortcuts; it is validated before access is marked connected. Customer Studio needs no token.
 
 For example:
 

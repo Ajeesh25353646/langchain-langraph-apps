@@ -15,9 +15,9 @@ interface AppHeaderProps {
 
 export function AppHeader({ view, ticketId, onNewConversation }: AppHeaderProps) {
   const customerHref = ticketId ? `/?ticket=${encodeURIComponent(ticketId)}` : "/";
-  const operationsHref = ticketId
-    ? `/operations?ticket=${encodeURIComponent(ticketId)}`
-    : "/operations";
+  const monitoringHref = ticketId
+    ? `/monitoring?ticket=${encodeURIComponent(ticketId)}`
+    : "/monitoring";
 
   return (
     <header className="app-header">
@@ -37,10 +37,10 @@ export function AppHeader({ view, ticketId, onNewConversation }: AppHeaderProps)
         </Link>
         <Link
           className={`nav-button ${view === "operations" ? "active" : ""}`}
-          href={operationsHref}
+          href={monitoringHref}
           aria-current={view === "operations" ? "page" : undefined}
         >
-          <BarChart3 aria-hidden="true" /> Operations
+          <BarChart3 aria-hidden="true" /> Monitoring
         </Link>
       </nav>
       <div className="header-actions">

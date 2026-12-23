@@ -111,6 +111,56 @@ describe("AgentRoute", () => {
 
     expect(screen.getByRole("list", { name: "Agent route summary" })).toBeVisible();
   });
+
+  it("keeps visible stage names and status text in the compact unfolding route", () => {
+    render(
+      <AgentRoute
+        nodeStates={states({
+          guardrail: "complete",
+          pii_detection: "complete",
+          triage: "complete",
+          inquiry: "complete",
+          human_review: "review",
+        })}
+        activeLabel={null}
+        compact
+      />,
+    );
+
+    const stages = screen.getAllByRole("listitem");
+    expect(stages.map((stage) => stage.textContent)).toEqual([
+      expect.stringContaining("Safety check"),
+      expect.stringContaining("Understand"),
+      expect.stringContaining("Specialist"),
+      expect.stringContaining("Resolve"),
+    ]);
+    expect(stages[0]).toHaveTextContent("Done");
+    expect(stages[1]).toHaveTextContent("Done");
+    expect(stages[2]).toHaveTextContent("Done");
+    expect(stages[3]).toHaveTextContent("Review");
+    expect(stages[3]).toHaveTextContent("Waiting for a human decision");
+    expect(screen.getByText("Paused at review")).toBeVisible();
+  });
+
+  it("does not leak the response label into the completed specialist description", () => {
+    render(
+      <AgentRoute
+        nodeStates={states({
+          guardrail: "complete",
+          pii_detection: "complete",
+          triage: "complete",
+          inquiry: "complete",
+          respond: "complete",
+        })}
+        activeLabel="Response ready"
+      />,
+    );
+
+    const specialist = screen.getAllByRole("listitem")[2];
+    expect(specialist).toHaveTextContent("Done");
+    expect(specialist).toHaveTextContent("Technical, inquiry, or refund agent");
+    expect(specialist).not.toHaveTextContent("Response ready");
+  });
 });
 
 describe("TicketIntelligence", () => {

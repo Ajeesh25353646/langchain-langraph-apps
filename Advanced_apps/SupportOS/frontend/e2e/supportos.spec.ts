@@ -44,7 +44,10 @@ for (const viewport of viewports) {
 
     await expect(page.getByText("I can help with that. I’m checking the details now.")).toBeVisible();
     await expect(page.getByText("I can help with that. I’m checking the details now.")).toHaveCount(1);
-    await expect(page.locator(".route-node-copy").getByText("Response ready")).toBeVisible();
+    for (const stage of ["Safety check", "Understand", "Specialist", "Resolve"]) {
+      await expect(page.getByRole("listitem", { name: `${stage}: Done` })).toBeVisible();
+    }
+    await expect(page.getByText("Complete", { exact: true })).toBeVisible();
     await expectNoOverflow(page);
     await capture(page, testInfo, `live-support-${viewport.name}`);
     expect(errors).toEqual([]);
@@ -76,18 +79,30 @@ for (const viewport of viewports) {
 }
 
 for (const viewport of viewports) {
-  test(`operations has a useful no-ticket state at ${viewport.name} width`, async ({ page }, testInfo) => {
+  test(`monitoring has a useful no-ticket state at ${viewport.name} width`, async ({ page }, testInfo) => {
     const errors = watchConsole(page);
     await page.setViewportSize(viewport);
-    await page.goto("/operations");
+    await page.goto("/monitoring");
 
     await expect(page.getByRole("heading", { name: "No ticket selected" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Start a conversation" })).toBeVisible();
     await expectNoOverflow(page);
-    await capture(page, testInfo, `operations-empty-${viewport.name}`);
+    await capture(page, testInfo, `monitoring-empty-${viewport.name}`);
     expect(errors).toEqual([]);
   });
 }
+
+test("legacy operations links redirect to monitoring with the ticket", async ({ page }) => {
+  await mockSupportApi(page);
+  await page.goto(`/operations?ticket=${ticketId}`);
+
+  await expect(page).toHaveURL(new RegExp(`/monitoring\\?ticket=${ticketId}`));
+  await expect(page.getByRole("link", { name: "Monitoring" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  await expect(page.getByRole("heading", { name: "One ticket. Full context." })).toBeVisible();
+});
 
 for (const viewport of viewports) {
   test(`a supervisor can approve a pending refund at ${viewport.name} width`, async ({ page }, testInfo) => {
@@ -110,19 +125,23 @@ for (const viewport of viewports) {
       }),
     });
     await page.setViewportSize(viewport);
-    await page.goto(`/operations?ticket=${ticketId}`);
+    await page.goto(`/monitoring?ticket=${ticketId}`);
 
     await expect(page.getByText("Your decision is needed")).toBeVisible();
     await expect(page.getByText("Paused at review")).toBeVisible();
     await expect(page.getByRole("listitem", { name: "Resolve: Review" })).toBeVisible();
+    await expect(page.getByRole("listitem", { name: "Safety check: Done" })).toBeVisible();
+    await expect(page.getByRole("listitem", { name: "Understand: Done" })).toBeVisible();
+    await expect(page.getByRole("listitem", { name: "Specialist: Done" })).toBeVisible();
+    await expect(page.getByText("supportos-demo")).toBeVisible();
     await expectNoOverflow(page);
-    await capture(page, testInfo, `operations-review-${viewport.name}`);
+    await capture(page, testInfo, `monitoring-review-${viewport.name}`);
     await page.getByRole("textbox", { name: "Decision note" }).fill("Verified");
     await page.getByRole("button", { name: "Approve refund" }).click();
     await expect(page.getByText("Your decision is needed")).toHaveCount(0);
     await expect(page.getByRole("listitem", { name: "Resolve: Done" })).toBeVisible();
 
-    await page.getByText("Raw state").click();
+    await page.getByText("Raw state", { exact: true }).click();
     await expect(page.getByText(/"intent": "refund"/)).toBeVisible();
     expect(errors).toEqual([]);
   });
@@ -186,7 +205,7 @@ test("long content, keyboard focus, and reduced motion remain usable on mobile",
   expect(errors).toEqual([]);
 });
 
-test("navigating during a delayed run aborts it and reconciles operations", async ({ page }) => {
+test("navigating during a delayed run aborts it and reconciles monitoring", async ({ page }) => {
   const errors = watchConsole(page);
   const api = await mockSupportApi(page, { delayStream: true });
   await page.goto(`/?ticket=${ticketId}`);
@@ -197,7 +216,7 @@ test("navigating during a delayed run aborts it and reconciles operations", asyn
   await page.getByRole("button", { name: "Send", exact: true }).click();
   await streamRequest;
 
-  await page.getByRole("link", { name: "Operations" }).click();
+  await page.getByRole("link", { name: "Monitoring" }).click();
 
   await expect(page.getByRole("heading", { name: "One ticket. Full context." })).toBeVisible();
   await expect(page.getByText("I can help with that. I’m checking the details now.")).toBeVisible();

@@ -129,7 +129,9 @@ describe("runReducer", () => {
     expect(review.status).toBe("review");
     expect(review.nodeStates.human_review).toBe("review");
     expect(review.nodeStates.respond).toBe("unknown");
-    expect(review.nodeStates.guardrail).toBe("unknown");
+    expect(review.nodeStates.guardrail).toBe("complete");
+    expect(review.nodeStates.triage).toBe("complete");
+    expect(review.nodeStates.inquiry).toBe("complete");
 
     const approved = runReducer(review, {
       name: "snapshot",
@@ -137,6 +139,8 @@ describe("runReducer", () => {
     });
     expect(approved.status).toBe("complete");
     expect(approved.nodeStates.respond).toBe("complete");
+    expect(approved.nodeStates.guardrail).toBe("complete");
+    expect(approved.nodeStates.inquiry).toBe("complete");
     expect(approved.activeLabel).toBe("Response ready");
   });
 

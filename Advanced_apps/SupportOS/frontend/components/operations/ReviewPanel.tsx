@@ -7,12 +7,18 @@ interface ReviewPanelProps {
   reason: string | null;
   onReview: (approved: boolean, comment: string) => Promise<void>;
   disabled?: boolean;
+  accessVersion?: number;
 }
 
-export function ReviewPanel({ reason, onReview, disabled = false }: ReviewPanelProps) {
+export function ReviewPanel({
+  reason,
+  onReview,
+  disabled = false,
+  accessVersion = 0,
+}: ReviewPanelProps) {
   const [comment, setComment] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; version: number } | null>(null);
 
   async function decide(approved: boolean) {
     setBusy(true);
@@ -20,7 +26,13 @@ export function ReviewPanel({ reason, onReview, disabled = false }: ReviewPanelP
     try {
       await onReview(approved, comment.trim());
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Review could not be saved.");
+      const message = reason instanceof Error ? reason.message : "Review could not be saved.";
+      setError({
+        message: message.toLowerCase().includes("authorization")
+          ? `${message} Use the demo token in the Supervisor access card.`
+          : message,
+        version: accessVersion,
+      });
     } finally {
       setBusy(false);
     }
@@ -35,7 +47,9 @@ export function ReviewPanel({ reason, onReview, disabled = false }: ReviewPanelP
         <strong>Why this needs you</strong><br />
         {reason ?? "Manual authorization is required."}
       </div>
-      {error && <div className="inline-error" role="alert">{error}</div>}
+      {error && error.version === accessVersion && (
+        <div className="inline-error" role="alert">{error.message}</div>
+      )}
       <label htmlFor="decision-note">Decision note</label>
       <input
         id="decision-note"
