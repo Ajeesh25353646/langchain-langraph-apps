@@ -221,6 +221,7 @@ def create_app(
                 ticket,
                 payload.message,
                 lambda state: build_snapshot(tickets.require(ticket.id), state),
+                channel=payload.channel,
             )
             for event in events:
                 if stop_event.is_set():

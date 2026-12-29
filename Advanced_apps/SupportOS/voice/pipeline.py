@@ -17,10 +17,14 @@ from __future__ import annotations
 
 import logging
 import re
+import time
+from collections import deque
 from collections.abc import Awaitable, Callable
 from typing import Any
 
 from pipecat.frames.frames import (
+    BotStartedSpeakingFrame,
+    BotStoppedSpeakingFrame,
     Frame,
     InterruptionFrame,
     LLMContextFrame,
@@ -80,6 +84,42 @@ def split_for_tts(text: str) -> list[str]:
     return chunks
 
 
+_ECHO_STOPWORDS = {
+    "the", "and", "that", "this", "with", "your", "you", "are", "was", "were",
+    "have", "has", "for", "from", "they", "them", "then", "than", "what",
+    "when", "thats", "its", "were", "will", "would", "can", "could",
+}
+
+# Seconds after the bot stops speaking during which a transcript that mostly
+# repeats the bot's own words is still treated as loudspeaker echo.
+ECHO_WINDOW_SECONDS = 3.0
+
+
+def _echo_content_words(text: str) -> list[str]:
+    words = re.findall(r"[a-z0-9']+", text.lower().replace("'", ""))
+    return [w for w in words if len(w) > 3 and w not in _ECHO_STOPWORDS]
+
+
+def is_probably_echo(text: str, bot_texts: Any) -> bool:
+    """True when a transcript mostly repeats recent bot speech (mic heard speakers).
+
+    Conservative by design: needs at least 4 matched content words and >=55%
+    of the transcript's content words present in recent bot text. Short
+    backchannels ("Yeah.") and new questions never match.
+    """
+
+    words = _echo_content_words(text)
+    if len(words) < 4:
+        return False
+    bot_words: set[str] = set()
+    for bot_text in bot_texts or []:
+        bot_words.update(_echo_content_words(str(bot_text)))
+    if not bot_words:
+        return False
+    matched = [w for w in words if w in bot_words]
+    return len(matched) >= 4 and len(matched) / len(words) >= 0.55
+
+
 def extract_last_user_text(context: Any) -> str:
     """Return the text of the newest user message in an LLMContext."""
 
@@ -110,6 +150,7 @@ class SupportOSBrainProcessor(FrameProcessor):
         self,
         brain: SupportOSBrain,
         ticket_id: str,
+        greeting: str | None = None,
         **kwargs: Any,
     ) -> None:
         super().__init__(**kwargs)
@@ -117,6 +158,17 @@ class SupportOSBrainProcessor(FrameProcessor):
         self._ticket_id = ticket_id
         self._generation = 0
         self._pending_task: Any = None
+        self._bot_speaking = False
+        self._bot_stopped_at = 0.0
+        self._recent_bot_texts: deque[str] = deque(maxlen=3)
+        if greeting:
+            self._recent_bot_texts.append(greeting)
+
+    def _is_recent_bot_echo(self, text: str) -> bool:
+        recent = self._bot_speaking or (
+            time.monotonic() - self._bot_stopped_at <= ECHO_WINDOW_SECONDS
+        )
+        return recent and is_probably_echo(text, self._recent_bot_texts)
 
     async def _cancel_pending_turn(self, reason: str) -> None:
         task = self._pending_task
@@ -132,6 +184,16 @@ class SupportOSBrainProcessor(FrameProcessor):
     async def process_frame(self, frame: Frame, direction: FrameDirection) -> None:
         await super().process_frame(frame, direction)
 
+        if isinstance(frame, BotStartedSpeakingFrame):
+            self._bot_speaking = True
+            await self.push_frame(frame, direction)
+            return
+        if isinstance(frame, BotStoppedSpeakingFrame):
+            self._bot_speaking = False
+            self._bot_stopped_at = time.monotonic()
+            await self.push_frame(frame, direction)
+            return
+
         if isinstance(frame, InterruptionFrame):
             # User barged in (or pipeline interrupted): invalidate and abort the
             # in-flight HTTP request so it does not block the next ticket turn
@@ -144,6 +206,13 @@ class SupportOSBrainProcessor(FrameProcessor):
         if isinstance(frame, LLMContextFrame):
             text = extract_last_user_text(frame.context)
             if text:
+                if self._is_recent_bot_echo(text):
+                    logger.warning(
+                        "Dropping probable echo turn ticket=%s text=%r",
+                        self._ticket_id[:8],
+                        text,
+                    )
+                    return
                 await self._cancel_pending_turn("new turn")
                 generation = self._generation
                 logger.info(
@@ -177,6 +246,7 @@ class SupportOSBrainProcessor(FrameProcessor):
             reply.status,
             reply.text[:240],
         )
+        self._recent_bot_texts.append(reply.text)
 
         await self.push_frame(LLMFullResponseStartFrame())
         for chunk in split_for_tts(reply.text):
@@ -257,7 +327,9 @@ def build_voice_pipeline(
         context,
         user_params=build_user_turn_params(settings),
     )
-    brain_processor = SupportOSBrainProcessor(brain_client, ticket_id)
+    brain_processor = SupportOSBrainProcessor(
+        brain_client, ticket_id, greeting=settings.greeting
+    )
 
     pipeline = Pipeline(
         [

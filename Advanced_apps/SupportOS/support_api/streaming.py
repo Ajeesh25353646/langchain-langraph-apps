@@ -111,6 +111,7 @@ def iter_message_events(
     ticket: TicketRecord,
     prompt: str,
     snapshot_provider: SnapshotProvider,
+    channel: str = "text",
 ) -> Iterator[StreamEvent]:
     """Run one graph turn and yield only allowlisted transport events."""
 
@@ -122,7 +123,7 @@ def iter_message_events(
 
     try:
         for chunk in graph.stream(
-            {"messages": [HumanMessage(content=prompt)]},
+            {"messages": [HumanMessage(content=prompt)], "channel": channel},
             config,
             stream_mode=["updates", "messages"],
             version="v2",

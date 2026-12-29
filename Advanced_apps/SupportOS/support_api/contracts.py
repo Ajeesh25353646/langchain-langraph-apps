@@ -11,6 +11,9 @@ class PayloadModel(BaseModel):
 
 class MessagePayload(PayloadModel):
     message: str = Field(min_length=1, max_length=4000)
+    # "text" (default) keeps the original chat model; "voice" selects the
+    # fast voice models in the graph nodes. Set by the voice service only.
+    channel: Literal["text", "voice"] = "text"
 
 
 class FeedbackPayload(PayloadModel):

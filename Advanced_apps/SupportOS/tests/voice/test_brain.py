@@ -72,7 +72,7 @@ def test_respond_complete_uses_run_completed_answer() -> None:
     def handler(request: httpx.Request) -> httpx.Response:
         assert request.method == "POST"
         assert request.url.path == "/api/tickets/t1/messages"
-        assert json.loads(request.content) == {"message": "hi there"}
+        assert json.loads(request.content) == {"message": "hi there", "channel": "voice"}
         return httpx.Response(200, content=body, headers={"content-type": "text/event-stream"})
 
     async def run() -> None:

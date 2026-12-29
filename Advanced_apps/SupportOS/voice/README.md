@@ -17,6 +17,8 @@ browser mic --WebRTC--> STT -> Smart-Turn user aggregator
 - **TTS chain:** ElevenLabs Flash v2.5 (premade voice `Sarah`) -> Cartesia Sonic -> local Kokoro (ONNX)
 - **Turn detection:** Silero VAD starts a turn; Pipecat Smart-Turn ends it after Deepgram's finalized transcript. Late transcription frames do not start a new turn.
 - **Barge-in:** user speech interrupts TTS and cancels the in-flight brain request; a `409 ticket_run_in_progress` is queued/retried (not spoken as an error) until the previous ticket run releases its lock.
+- **Echo guard:** the browser requests echo cancellation/noise suppression, and the pipeline drops transcripts that mostly repeat the bot's recent speech while it is speaking (loudspeaker echo).
+- **Brain latency:** text chat keeps the original Google model; voice turns (`channel="voice"`) use Groq fast models (`openai/gpt-oss-120b` triage, `qwen/qwen3.8-27b` specialist) when `GROQ_API_KEY` is present — measured ~0.3–0.8s/call vs the overloaded Gemini 3.5 Flash-Lite (~10s with 503 retries). Pin voice models with `SUPPORTOS_VOICE_MODEL` / `SUPPORTOS_VOICE_TRIAGE_MODEL`.
 - **Logs:** each turn logs `Voice transcript`, `SupportOS brain turn`, `Voice turn queued behind active run`, and `Voice reply` / `Voice reply ticket=…` with the spoken text excerpt.
 - Provider selection is pure config (`.env`); keys never appear in responses or logs
 

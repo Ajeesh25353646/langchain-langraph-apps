@@ -5,6 +5,7 @@ import re
 import threading
 import unicodedata
 import base64
+from collections.abc import Mapping
 from typing import TypedDict, Annotated, Literal, Optional
 from dotenv import load_dotenv
 from presidio_analyzer import AnalyzerEngine
@@ -243,15 +244,25 @@ class SupportState(TypedDict):
     user_rating: Optional[str]  # "thumbs_up" or "thumbs_down"
     user_feedback: Optional[str] # "What went wrong"
     supervisor_notes: Optional[str] # Internal feedback from executive
+    channel: str  # "text" (default chat model) or "voice" (fast voice models)
 
-# --- LLM Helper (singleton, cached) ---
+# --- LLM Helpers (singletons, cached) ---
+# Text chat keeps the original Google model (`get_llm`). Voice turns carry
+# channel="voice" in graph state and use Groq instead, because voice latency
+# is dominated by brain calls (measured 2026-12-29: gemini-3.5-flash-lite
+# triage returned 503 high-demand and took ~10s with retries, while Groq
+# qwen3.8-27b / gpt-oss-120b answered in ~0.3-0.8s). Pin voice models with
+# SUPPORTOS_VOICE_MODEL (specialist) / SUPPORTOS_VOICE_TRIAGE_MODEL.
 _LLM_INSTANCE = None
+_VOICE_LLM_INSTANCE = None
+_VOICE_FAST_LLM_INSTANCE = None
+
 
 def get_llm():
-    """Get or create the LLM singleton (Gemini 3.5 Flash-Lite via Google)."""
+    """Text-chat LLM singleton (original Google model, unchanged)."""
     global _LLM_INSTANCE
     if _LLM_INSTANCE is None:
-        print("[LLM] Creating ChatOpenAI instance (Gemini 3.5 Flash-Lite via Google)")
+        print("[LLM] Creating text ChatOpenAI instance (gemini-3.5-flash-lite via Google)")
         _llm_create_start = time.time()
         _LLM_INSTANCE = ChatOpenAI(
             model="gemini-3.5-flash-lite",
@@ -261,6 +272,50 @@ def get_llm():
         )
         log_timing("LLM creation", _llm_create_start)
     return _LLM_INSTANCE
+
+
+def _make_groq_llm(model: str):
+    return ChatOpenAI(
+        model=model,
+        api_key=os.environ.get("GROQ_API_KEY"),
+        base_url="https://api.groq.com/openai/v1",
+        max_retries=2,
+        timeout=45,
+    )
+
+
+def get_voice_llm():
+    """Voice specialist LLM singleton (technical/inquiry answers)."""
+    global _VOICE_LLM_INSTANCE
+    if not os.environ.get("GROQ_API_KEY"):
+        return get_llm()
+    if _VOICE_LLM_INSTANCE is None:
+        model = os.environ.get("SUPPORTOS_VOICE_MODEL", "").strip() or "qwen/qwen3.8-27b"
+        print(f"[LLM] Creating voice ChatOpenAI instance ({model} via Groq)")
+        _VOICE_LLM_INSTANCE = _make_groq_llm(model)
+    return _VOICE_LLM_INSTANCE
+
+
+def get_voice_fast_llm():
+    """Voice classification LLM singleton (triage structured output)."""
+    global _VOICE_FAST_LLM_INSTANCE
+    if not os.environ.get("GROQ_API_KEY"):
+        return get_llm()
+    if _VOICE_FAST_LLM_INSTANCE is None:
+        model = (
+            os.environ.get("SUPPORTOS_VOICE_TRIAGE_MODEL", "").strip()
+            or "openai/gpt-oss-120b"
+        )
+        print(f"[LLM] Creating voice fast ChatOpenAI instance ({model} via Groq)")
+        _VOICE_FAST_LLM_INSTANCE = _make_groq_llm(model)
+    return _VOICE_FAST_LLM_INSTANCE
+
+
+def _llm_for_channel(state, *, fast: bool = False):
+    """Pick the LLM for this turn: Groq for voice turns, original for text."""
+    if isinstance(state, Mapping) and state.get("channel") == "voice":
+        return get_voice_fast_llm() if fast else get_voice_llm()
+    return get_llm()
 
 # --- RAG Setup ---
 def setup_retriever():
@@ -390,6 +445,35 @@ def setup_retriever():
     log_timing("RETRIEVER total setup", _setup_start, extra={"index_name": index_name, "is_new": is_new_index})
     return compression_retriever
 
+class CachedRetriever:
+    """Exact-query cache over the compression retriever.
+
+    The knowledge base is static per process and voice turns often repeat or
+    fragment the same issue description; caching the (embedding + Pinecone +
+    rerank) invoke by normalized query removes ~1-2s per repeat.
+    """
+
+    def __init__(self, retriever):
+        self._retriever = retriever
+        self._cache: dict[str, list] = {}
+
+    @staticmethod
+    def _key(query: str) -> str:
+        return " ".join(str(query).lower().split())
+
+    def invoke(self, query, **kwargs):
+        key = self._key(query)
+        if key not in self._cache:
+            self._cache[key] = self._retriever.invoke(query, **kwargs)
+        return self._cache[key]
+
+    async def ainvoke(self, query, **kwargs):
+        return self.invoke(query, **kwargs)
+
+    def __getattr__(self, name):
+        return getattr(self._retriever, name)
+
+
 # Lazy retriever initialization
 _RETRIEVER = None
 _RETRIEVER_LOCK = threading.Lock()
@@ -402,7 +486,7 @@ def get_retriever():
             if _RETRIEVER is None:
                 print("[INIT] Initializing retriever...")
                 _retriever_init_start = time.time()
-                _RETRIEVER = setup_retriever()
+                _RETRIEVER = CachedRetriever(setup_retriever())
                 log_timing("INIT retriever", _retriever_init_start)
     return _RETRIEVER
 
@@ -491,7 +575,7 @@ def summarize_messages_node(state: SupportState):
         return {}
 
     # llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-    llm = get_llm()
+    llm = _llm_for_channel(state, fast=True)
     existing_summary = state.get("summary", "")
 
     if existing_summary:
@@ -535,7 +619,7 @@ def triage_agent_node(state: SupportState) -> dict:
     print(f"[TRIAGE] Starting triage for ticked_id={state.get('ticket_id', 'UNKNOWN')}")
 
     # llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-    llm = get_llm()
+    llm = _llm_for_channel(state, fast=True)
 
     summary = state.get("summary", "")
     messages = state["messages"]
@@ -686,7 +770,7 @@ def technical_agent_node(state: SupportState) -> dict:
     print(f"[TECHNICAL] Handling technical issue for ticket_id={state.get('ticket_id', 'UNKNOWN')}")
 
     # llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-    llm = get_llm()
+    llm = _llm_for_channel(state)
 
     issue_description = state["issue_description"]
     print("[TECHNICAL] Invoking retriever...")
@@ -750,7 +834,7 @@ def inquiry_agent_node(state: SupportState) -> dict:
     print(f"[INQUIRY] Handling inquiry for ticket_id={state.get('ticket_id', 'UNKNOWN')}")
 
     # llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
-    llm = get_llm()
+    llm = _llm_for_channel(state)
 
     _retriever_start = time.time()
     relevant_docs = get_retriever().invoke(state["issue_description"])
@@ -947,9 +1031,19 @@ def create_support_graph():
     log_timing("GRAPH construction", _graph_start)
     print(f"[GRAPH] App created and ready! Total app startup time: {time.time() - APP_START_TIME:.2f}s")
 
-    # Eager retriever warmup — initializes in background so first user doesn't wait
+    # Eager retriever warmup — initializes in background so first user doesn't wait.
+    # Also run one invoke so embedding/Pinecone/reranker cold paths pay here,
+    # not on the first voice turn (~6s cold -> ~1s warm).
     print("[GRAPH] Starting eager retriever warmup (background)...")
-    _warmup_thread = threading.Thread(target=get_retriever, daemon=True)
+
+    def _warmup_retriever():
+        try:
+            get_retriever().invoke("support knowledge warmup query")
+            print("[INIT] Retriever warmed up")
+        except Exception as _warmup_exc:  # noqa: BLE001 - warmup is best-effort
+            print(f"[INIT] Retriever warmup skipped: {_warmup_exc}")
+
+    _warmup_thread = threading.Thread(target=_warmup_retriever, daemon=True)
     _warmup_thread.start()
 
     return compiled_graph

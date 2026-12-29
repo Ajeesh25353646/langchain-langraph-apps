@@ -139,6 +139,7 @@ class SupportOSBrain:
         url = f"{self.base_url}/api/tickets/{ticket_id}/messages"
         logger.info("SupportOS brain turn ticket=%s text=%r", ticket_id[:8], message)
         loop = asyncio.get_running_loop()
+        started_at = loop.time()
         deadline = loop.time() + self._conflict_timeout_seconds
         retry_delay = self._conflict_retry_seconds
 
@@ -151,7 +152,7 @@ class SupportOSBrain:
 
             try:
                 async with self._client.stream(
-                    "POST", url, json={"message": message}
+                    "POST", url, json={"message": message, "channel": "voice"}
                 ) as response:
                     if response.status_code == 409:
                         raw = await response.aread()
@@ -250,9 +251,10 @@ class SupportOSBrain:
                 return BrainReply(RUN_FAILED_TEXT, "error")
             spoken = spoken_text(text)
             logger.info(
-                "SupportOS brain reply ticket=%s status=%s text=%r",
+                "SupportOS brain reply ticket=%s status=%s elapsed=%.2fs text=%r",
                 ticket_id[:8],
                 status or "complete",
+                loop.time() - started_at,
                 spoken[:240],
             )
             return BrainReply(spoken, status or "complete")

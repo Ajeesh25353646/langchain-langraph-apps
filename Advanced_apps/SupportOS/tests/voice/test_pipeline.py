@@ -215,6 +215,54 @@ def test_brain_processor_cancels_previous_turn_before_accepting_a_new_one() -> N
     assert text == "Second answer."
 
 
+def test_brain_processor_drops_echo_turn_while_bot_speaking() -> None:
+    from pipecat.frames.frames import BotStartedSpeakingFrame, LLMContextFrame, LLMTextFrame
+    from pipecat.processors.aggregators.llm_context import LLMContext
+    from pipecat.tests.utils import SleepFrame
+
+    from voice.pipeline import SupportOSBrainProcessor
+
+    brain = _FakeBrain("Should not be called for echo.")
+    proc = SupportOSBrainProcessor(
+        brain,
+        "ticket-1",
+        greeting=(
+            "I'm sorry to hear that the item you purchased last week "
+            "is not working."
+        ),
+    )
+    echo_ctx = LLMContext(
+        [{"role": "user", "content": "I'm sorry. That's we purchased last week is not"}]
+    )
+    frames = _down_frames_from_run(
+        proc,
+        [
+            BotStartedSpeakingFrame(),
+            LLMContextFrame(context=echo_ctx),
+            SleepFrame(sleep=0.2),
+        ],
+    )
+
+    assert brain.calls == []
+    assert not any(isinstance(f, LLMTextFrame) for f in frames)
+
+
+def test_is_probably_echo_matches_garbled_bot_playback_only() -> None:
+    from voice.pipeline import is_probably_echo
+
+    bot = [
+        "I'm sorry to hear that the item you purchased last week is not working. "
+        "According to our refund and replacement policy..."
+    ]
+    assert is_probably_echo(
+        "I'm sorry. That's we purchased last week is not", bot
+    ) is True
+    assert is_probably_echo("Yeah.", bot) is False
+    assert is_probably_echo("I want to replace it", bot) is False
+    assert is_probably_echo("Where is my latest order?", bot) is False
+    assert is_probably_echo("anything at all here", []) is False
+
+
 def test_build_voice_pipeline_wires_components_without_network(monkeypatch) -> None:
     from pipecat.processors.frame_processor import FrameProcessor
 
