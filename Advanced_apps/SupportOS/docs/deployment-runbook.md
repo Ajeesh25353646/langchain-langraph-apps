@@ -1,8 +1,12 @@
 # SupportOS API — Cloud Run deployment runbook
 
-Last updated: 2026-12-13 (Step 5 production finalization executed:
-production promotion on `supportos-five` + production-only CORS on
-`supportsos-api-v2` revision `00004-m66` + approved cleanup deletions).
+Last updated: 2026-12-30 (Phase 3 deployed: API revision
+`supportsos-api-v2-00005-wq9` + Groq voice secret + voice service on GCE VM
+`supportos-voice` behind the Vercel `/voice-api` rewrite — see "Phase 3
+production deployment". Prior update: 2026-12-13 Step 5 production
+finalization executed: production promotion on `supportos-five` +
+production-only CORS on `supportsos-api-v2` revision `00004-m66` + approved
+cleanup deletions).
 This runbook records identifiers, URLs, digests, and
 **environment variable names only** — never secret values. There is ONE
 canonical truth: the service **`supportsos-api-v2`**. The old
@@ -62,6 +66,113 @@ failed with `ContainerPermissionDenied` because the GHCR package was
 private; the user flipped it to public and the same deploy then succeeded.
 A later `services update --image` split that service's control/data plane,
 which is why **`supportsos-api-v2`** was created fresh and is canonical.
+
+## Phase 3 production deployment (2026-12-30) — voice channel + Monitoring
+
+Deployed from merged `master` commit **`34723ed`** (PR #6 Phase 3 + PR #7
+STUN/Vercel-proxy fix).
+
+### API (supportsos-api-v2) — new revision `supportsos-api-v2-00005-wq9`
+
+- Image (Artifact Registry, pinned by digest):
+  `asia-south1-docker.pkg.dev/supportos-demo/supportos-api/supportos-api@sha256:118110b699e0f124d79c64b5412e95ae1024b20bbb66de9b6e8ce70c6b76e78f`
+  (tag `sha-34723ed`; repo `supportos-api`, location `asia-south1`).
+- Built with **Cloud Build** (`cloudbuild.googleapis.com` enabled 2026-12-30;
+  `builds submit --config=cloudbuild.api.yaml`, machine `E2_HIGHCPU_8`, build id
+  `3dc5dfcb-95b8-455c-9c2c-c23622f1b1cd`, 10:23:24Z → 10:27:09Z ≈ 3m45s).
+  Command (from `Advanced_apps/SupportOS`):
+  ```bash
+  CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
+  gcloud builds submit --config=cloudbuild.api.yaml --substitutions=_TAG=sha-<commit> \
+    --project=supportos-demo --quiet .
+  ```
+  `.gcloudignore` excludes `.env`, docs, frontend, voice, tests etc. from the
+  Cloud Build upload.
+- New secret: **`groq-api-key:1`** → env `GROQ_API_KEY` (fast Groq models for
+  `channel="voice"` turns; text chat keeps Gemini). Runtime SA already had
+  per-secret `secretmanager.secretAccessor` on this new secret. Secrets on the
+  revision: google-api-key:1, pinecone-api-key:1, supportai-supervisor-token:2,
+  **groq-api-key:1**. Plain env unchanged (production-only CORS, tracing off).
+- Deploy command used (full run deploy; same resources as runbook Deploy
+  section):
+  ```bash
+  CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
+  gcloud run deploy supportsos-api-v2 \
+    --image=asia-south1-docker.pkg.dev/supportos-demo/supportos-api/supportos-api@sha256:118110b699e0f124d79c64b5412e95ae1024b20bbb66de9b6e8ce70c6b76e78f \
+    --project=supportos-demo --region=asia-south1 \
+    --cpu=1 --memory=4Gi --timeout=900 --concurrency=5 \
+    --min-instances=0 --max-instances=1 \
+    --service-account=supportos-runtime@supportos-demo.iam.gserviceaccount.com \
+    --set-secrets=GOOGLE_API_KEY=google-api-key:1,PINECONE_API_KEY=pinecone-api-key:1,SUPPORTAI_SUPERVISOR_TOKEN=supportai-supervisor-token:2,GROQ_API_KEY=groq-api-key:1 \
+    --env-vars-file=/tmp/opencode/supportos-v2-env-phase3.yaml \
+    --ingress=all --no-invoker-iam-check --cpu-throttling --quiet
+  ```
+  (`/tmp/opencode/supportos-v2-env-phase3.yaml`: `LANGCHAIN_TRACING_V2: 'false'`
+  + `SUPPORTAI_CORS_ORIGINS: 'https://supportos-five.vercel.app'` only.)
+- Verified: `/api/health` 200; CORS preflight prod origin 200 / look-alike
+  400; voice-channel turn (`channel="voice"`) SSE `run_completed` 200 (reply
+  produced through the Groq voice path). Rollback: `update-traffic` to
+  `supportsos-api-v2-00004-m66` (previous digest unchanged).
+
+### Voice service — why a VM (not Cloud Run)
+
+Cloud Run services only accept HTTP(S) L7 ingress; SmallWebRTC media is UDP
+peer-to-peer, so Cloud Run cannot host the voice bot. The voice service runs on
+a **GCE VM with a public IP + UDP firewall**; WebRTC signaling goes through a
+same-origin **Vercel rewrite** so the HTTPS site never hits mixed content.
+
+| Item | Value |
+|---|---|
+| VM name / zone | `supportos-voice` / `asia-south1-a` |
+| Machine / disk | `e2-small` (2 shared vCPU, 2 GiB) / 20 GB `pd-standard` |
+| OS image | `ubuntu-2404-lts-amd64` (ubuntu-os-cloud) |
+| External IP (static) | `34.93.81.112` — address `supportos-voice-ip` (regional, asia-south1) |
+| Network / tag | `default` / `supportos-voice` |
+| Firewall rules | `supportos-voice-http` (tcp:8100 from 0.0.0.0/0), `supportos-voice-media` (udp:32768-60999 from 0.0.0.0/0) |
+| Runtime | systemd `supportos-voice.service` → `/opt/supportos/venv/bin/python -m voice` on 0.0.0.0:8100 |
+| Code | `/opt/supportos/repo` (git clone of public repo, master) |
+| Env file | `/opt/supportos/voice.env` (600; names only: `DEEPGRAM_API_KEY`, `GROQ_API_KEY`, `ELEVENLABS_API_KEY`, `CARTESIA_API_KEY`, `CARTESIA_VOICE_ID`, `SUPPORTOS_BRAIN_URL`, `SUPPORTAI_VOICE_CORS_ORIGINS`, `SUPPORTOS_VOICE_HOST=0.0.0.0`, `SUPPORTOS_VOICE_PORT=8100`, `SUPPORTOS_ICE_SERVERS=stun:stun.l.google.com:19302`) |
+| Brain | `SUPPORTOS_BRAIN_URL=https://supportsos-api-v2-702251846711.asia-south1.run.app` |
+
+- The bot's ICE config comes from `SUPPORTOS_ICE_SERVERS` (PR #7, `voice/app.py`
+  passes `IceServer` objects to `SmallWebRTCRequestHandler`). Without server-side
+  STUN a NATed VM only advertises private host candidates and ICE fails.
+  Media ports are the Linux ephemeral range 32768-60999 (matches the firewall).
+- Vercel: `frontend/vercel.json` rewrite `/voice-api/:path*` →
+  `http://34.93.81.112:8100/:path*`; env `NEXT_PUBLIC_VOICE_API_URL=/voice-api`
+  (Config, Preview+Production). Production deployment
+  `dpl_6b7TBcn1tBGoeCJYv1gytxkws5oi` (`https://supportos-nqtdo78uz-support-core-ai.vercel.app`)
+  promoted; alias `supportos-five.vercel.app` verified serving the new bundle
+  (contains `/voice-api` and `Monitoring`).
+- Verified: VM `/api/health` → `webrtcReady:true`, stt `deepgram`, tts
+  `elevenlabs` (external IP 200); proxy `GET https://supportos-five.vercel.app/voice-api/api/health`
+  200; proxy `POST /voice-api/api/offer` reaches FastAPI (400 ticketId required);
+  `pytest tests/voice` on the VM: 39 passed. Not yet verified with a real-mic
+  WebRTC call through the production site — do one manual Voice-tab call.
+
+**Redeploy voice code** (after a new master commit):
+```bash
+CLOUDSDK_METRICS_REQUEST_ATTRIBUTION="agent-skills/1.0 (skill:cloud-run-basics)" \
+gcloud compute ssh supportos-voice --project=supportos-demo --zone=asia-south1-a --quiet \
+  --command='cd /opt/supportos/repo && git pull --ff-only && cd Advanced_apps/SupportOS && /opt/supportos/venv/bin/pip install -q -r voice/requirements-voice.txt && systemctl restart supportos-voice'
+```
+
+**Costs (approx, asia-south1)**: e2-small $0.0201/hr ≈ $14.70/mo; static IP
+in-use $0.005/hr ≈ $3.65/mo; 20 GiB pd-standard ≈ $0.96/mo → **≈ $19.3/mo**
+(~₹1,700/mo) running 24/7. A stopped VM still bills disk + attached static IP
+(≈ $4.6/mo). Cloud Build build ≈ 3m45s on E2_HIGHCPU_8 (one-off, cents);
+Artifact Registry image ~1.9 GB ≈ $0.19/mo. Cloud Run API stays min-instances 0
+(request-billed); Vercel Hobby unchanged. Trial credit ₹27,732 runs to
+2027-03-13 — VM burn fits comfortably. New APIs enabled 2026-12-30:
+`compute.googleapis.com`, `cloudbuild.googleapis.com`.
+
+**Teardown voice** (if needed):
+```bash
+gcloud compute instances delete supportos-voice --project=supportos-demo --zone=asia-south1-a --quiet
+gcloud compute addresses delete supportos-voice-ip --project=supportos-demo --region=asia-south1 --quiet
+gcloud compute firewall-rules delete supportos-voice-http supportos-voice-media --project=supportos-demo --quiet
+# then remove frontend/vercel.json rewrite + NEXT_PUBLIC_VOICE_API_URL and redeploy the frontend
+```
 
 ## Identifiers (canonical)
 
