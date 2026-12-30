@@ -1,0 +1,17 @@
+# Keep secrets and non-API files out of Cloud Build uploads
+.env
+.git
+docs/
+frontend/
+voice/
+archive/
+data/
+Evals/
+tests/
+__pycache__/
+*.pyc
+*.log
+*.db
+*.jsonl
+README.md
+Dockerfile
