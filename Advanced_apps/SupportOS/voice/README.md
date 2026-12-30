@@ -57,6 +57,7 @@ set to the open ticket, so spoken turns land in that same ticket.
 | `CARTESIA_API_KEY` / `CARTESIA_VOICE_ID` | TTS fallback (Sonic) |
 | `KOKORO_MODEL_PATH` / `KOKORO_VOICES_PATH` | Optional local Kokoro ONNX overrides |
 | `SUPPORTOS_STT_PROVIDER` / `SUPPORTOS_TTS_PROVIDER` | Force a provider to the front of its chain |
+| `SUPPORTOS_ICE_SERVERS` | Comma-separated ICE servers for the bot's WebRTC connection (default `stun:stun.l.google.com:19302`; required when hosted behind NAT, e.g. a GCE VM) |
 | `SUPPORTOS_VOICE_CORS_ORIGINS` | Comma-separated allowed frontend origins |
 | `NEXT_PUBLIC_VOICE_API_URL` | Frontend -> voice service URL (default `http://localhost:8100`) |
 

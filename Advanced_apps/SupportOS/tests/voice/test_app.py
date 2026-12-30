@@ -138,6 +138,20 @@ def test_offer_patch_delegates_candidates(monkeypatch) -> None:
     assert req.candidates[0].sdp_mline_index == 0
 
 
+def test_ice_servers_default_to_google_stun() -> None:
+    assert VoiceSettings().ice_servers == ("stun:stun.l.google.com:19302",)
+
+
+def test_ice_servers_from_env(monkeypatch) -> None:
+    monkeypatch.setenv(
+        "SUPPORTOS_ICE_SERVERS", "stun:stun.l.google.com:19302, turn:turn.example.org:3478"
+    )
+    assert VoiceSettings.from_env().ice_servers == (
+        "stun:stun.l.google.com:19302",
+        "turn:turn.example.org:3478",
+    )
+
+
 def test_cors_preflight_allows_configured_origin() -> None:
     client, _brain, _app = _make_client()
     with client:

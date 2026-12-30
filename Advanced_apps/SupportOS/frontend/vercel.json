@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "rewrites": [
+    {
+      "source": "/voice-api/:path*",
+      "destination": "http://34.93.81.112:8100/:path*"
+    }
+  ]
+}
