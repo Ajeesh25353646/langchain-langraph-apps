@@ -45,11 +45,13 @@ def create_voice_app(
     small_webrtc_error: str | None = None
     handler: Any = None
     try:
+        from pipecat.transports.smallwebrtc.connection import IceServer
         from pipecat.transports.smallwebrtc.request_handler import (
             SmallWebRTCRequestHandler,
         )
 
-        handler = SmallWebRTCRequestHandler()
+        ice_servers = [IceServer(urls=[url]) for url in settings.ice_servers] or None
+        handler = SmallWebRTCRequestHandler(ice_servers=ice_servers)
     except Exception as exc:  # noqa: BLE001 - service still serves /health + /session
         small_webrtc_error = f"{type(exc).__name__}: {exc}"
         logger.warning("SmallWebRTC unavailable: %s", small_webrtc_error)

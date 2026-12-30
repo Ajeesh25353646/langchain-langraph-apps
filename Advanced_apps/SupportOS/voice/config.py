@@ -68,6 +68,11 @@ class VoiceSettings:
     use_turn_detector: bool = True
     audio_out_10ms_chunks: int = 2
 
+    # ICE servers for the bot's own WebRTC peer connection. A bot on a NATed
+    # VM (GCE external IP is 1:1 NAT) must gather server-reflexive candidates
+    # via STUN, otherwise it only advertises its private host candidates.
+    ice_servers: tuple[str, ...] = ("stun:stun.l.google.com:19302",)
+
     @classmethod
     def from_env(cls) -> "VoiceSettings":
         origins = _env("SUPPORTAI_VOICE_CORS_ORIGINS")
@@ -98,4 +103,9 @@ class VoiceSettings:
             kokoro_voices_path=_env("KOKORO_VOICES_PATH"),
             use_turn_detector=_env_bool("SUPPORTOS_USE_TURN_DETECTOR", True),
             audio_out_10ms_chunks=int(_env("SUPPORTOS_AUDIO_OUT_10MS_CHUNKS", "2") or 2),
+            ice_servers=tuple(
+                s.strip()
+                for s in _env("SUPPORTOS_ICE_SERVERS", "stun:stun.l.google.com:19302").split(",")
+                if s.strip()
+            ),
         )
